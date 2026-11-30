@@ -588,7 +588,7 @@ A `device` file needs these columns:
 
 Any other column is saved as a device attribute.
 
-A device import only adds devices to people who already exist. It skips rows for people it can't find and tokens that repeat for another person. The skipped rows and the reason for each are in the file at `error_download_url`, which can be set even when the import succeeds.
+A device import only adds devices to people who already exist. It skips rows for people it can't find and tokens that repeat for another person. The skipped rows and the reason for each are in the file at `error_download_url`, which can be set even when the import succeeds. To get the file, send a GET request to `error_download_url` with your app key as a Bearer token. The answer is JSON like `{"url": "..."}`, where `url` is a temporary link to the CSV.
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.create_import(request)`.
 

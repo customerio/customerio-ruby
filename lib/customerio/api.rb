@@ -80,11 +80,21 @@ module Customerio
       when Net::HTTPSuccess
         JSON.parse(response.body)
       when Net::HTTPBadRequest
-        error = JSON.parse(response.body).dig("meta", "error")
-        raise InvalidResponse.new(response.code, error, response)
+        raise InvalidResponse.new(response.code, bad_request_reason(response.body), response)
       else
         raise InvalidResponse.new(response.code, response.body, response)
       end
+    end
+
+    # The send calls answer a 400 with `{"meta":{"error":…}}` and the imports
+    # calls with `{"errors":[{"detail":…}]}`; anything else is shown as it came.
+    def bad_request_reason(body)
+      parsed = JSON.parse(body.to_s)
+      return body unless parsed.is_a?(Hash)
+
+      parsed.dig("meta", "error") || parsed.dig("errors", 0, "detail") || body
+    rescue JSON::ParserError, TypeError
+      body
     end
 
     def validate_request!(request, request_class)

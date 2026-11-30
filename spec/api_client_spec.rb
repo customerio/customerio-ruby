@@ -692,6 +692,71 @@ describe Customerio::APIClient do
       }.to raise_error(ArgumentError, /must be an instance of/)
     end
 
+    it "handles bad requests (400) with the errors shape" do
+      req = Customerio::CreateImportRequest.new(
+        name: "Push tokens",
+        data_file_url: "https://example.com/people.csv",
+        type: "people",
+        identifier: "id",
+        people_to_process: "all",
+        data_to_process: "all",
+      )
+
+      err_json = { errors: [{ detail: "example error", status: "400" }] }.to_json
+
+      stub_request(:post, api_uri('/v1/imports'))
+        .with(headers: request_headers, body: { import: req.message })
+        .to_return(status: 400, body: err_json, headers: {})
+
+      expect { client.create_import(req) }.to(
+        raise_error(Customerio::InvalidResponse) { |error|
+          expect(error.message).to eq("example error")
+          expect(error.code).to eq("400")
+        }
+      )
+    end
+
+    it "keeps the raw body of a bad request (400) with an unknown shape" do
+      req = Customerio::CreateImportRequest.new(
+        data_file_url: "https://example.com/people.csv",
+        type: "people",
+      )
+
+      err_json = { message: "example error" }.to_json
+
+      stub_request(:post, api_uri('/v1/imports'))
+        .with(headers: request_headers, body: { import: req.message })
+        .to_return(status: 400, body: err_json, headers: {})
+
+      expect { client.create_import(req) }.to(
+        raise_error(Customerio::InvalidResponse) { |error|
+          expect(error.message).to eq(err_json)
+          expect(error.code).to eq("400")
+        }
+      )
+    end
+
+    it "keeps the raw body of a bad request (400) that is not a JSON object with a known shape" do
+      req = Customerio::CreateImportRequest.new(
+        data_file_url: "https://example.com/people.csv",
+        type: "people",
+      )
+
+      ["Bad Request", "<html>Bad Request</html>", '["example error"]', '"example error"',
+       '{"errors":["example error"]}', '{"meta":"example error"}'].each do |body|
+        stub_request(:post, api_uri('/v1/imports'))
+          .with(headers: request_headers, body: { import: req.message })
+          .to_return(status: 400, body: body, headers: {})
+
+        expect { client.create_import(req) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq(body)
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
     it "handles validation failures (422)" do
       req = Customerio::CreateImportRequest.new(
         name: "Push tokens",
