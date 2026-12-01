@@ -1,0 +1,35 @@
+name: Release
+
+# release-please keeps a release PR open with the next version and changelog,
+# worked out from the conventional commit titles since the last tag. Merging
+# that PR tags the release, and this workflow then starts the RubyGems publish.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  release-please:
+    name: Open or tag a release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      # release-please creates its autorelease labels through the Issues API.
+      issues: write
+      # Starts the publish workflow.
+      actions: write
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+
+      # A tag made with the default token starts no workflow, so the publish is
+      # started here. It runs on the tag because the rubygems environment only
+      # accepts version tags.
+      - name: Start the RubyGems publish
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+        run: gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG_NAME"
