@@ -914,23 +914,6 @@ describe Customerio::APIClient do
       expect(client.send_sms(req)).to eq({ "delivery_id" => 1 })
     end
 
-    it "sends from on a WhatsApp message" do
-      req = Customerio::SendWhatsAppRequest.new(
-        identifiers: { id: "c1" },
-        transactional_message_id: 1,
-        to: "+15559876543",
-        from: "+15551234567",
-      )
-
-      expect(req.message[:from]).to eq("+15551234567")
-
-      stub_request(:post, api_uri('/v1/send/whatsapp'))
-        .with(headers: request_headers, body: req.message)
-        .to_return(status: 200, body: { delivery_id: 1 }.to_json, headers: {})
-
-      expect(client.send_whatsapp(req)).to eq({ "delivery_id" => 1 })
-    end
-
     it "sends to and auto_create on an inbox message" do
       req = Customerio::SendInboxMessageRequest.new(
         identifiers: { id: "c1" },

@@ -15,7 +15,6 @@ module Customerio
       queue_draft
       send_at
       language
-      from
     ].freeze
 
     attr_reader :message

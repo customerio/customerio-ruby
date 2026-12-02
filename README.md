@@ -505,6 +505,44 @@ rescue Customerio::InvalidResponse => e
 end
 ```
 
+### Read and update transactional messages
+
+You can look up your transactional messages, their content and their metrics using the `APIClient`. Ids are the numeric ids of the message and of its content variants, as an Integer or a String of digits. A `language` is a code like `"fr"`; an empty string means the default language.
+
+* `list_transactional_messages`: every transactional message in the workspace, without its content.
+* `get_transactional_message(transactional_id)`: one message's settings.
+* `get_transactional_message_contents(transactional_id)`: the message's content variants, one per language.
+* `get_transactional_message_content(transactional_id, content_id)`: one content variant.
+* `get_transactional_message_language(transactional_id, language)`: the variant in one language.
+* `get_transactional_message_deliveries(transactional_id, options = {})`: the messages it sent. `options` takes `:start` (the `next` cursor from the previous page), `:limit`, `:metric`, `:start_ts`, `:end_ts` and `:get_tracked_responses`.
+* `get_transactional_message_metrics(transactional_id, options = {})`: delivery metrics over time. `options` takes `:period` (`"hours"`, `"days"`, `"weeks"` or `"months"`) and `:steps`.
+* `get_transactional_message_link_metrics(transactional_id, options = {})`: link clicks over time. `options` takes `:period`, `:steps` and `:unique`, `true` to count each person's clicks once.
+
+Each call returns the parsed response, and other `options` keys are not sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  message = client.list_transactional_messages["messages"].first
+  puts message["id"], message["name"]
+
+  page = client.get_transactional_message_deliveries(message["id"], limit: 10, metric: "delivered")
+  puts page["messages"].length, page["next"]
+
+  metrics = client.get_transactional_message_metrics(message["id"], period: "days", steps: 7)
+  puts metrics["metric"]["series"]
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+To change a message's content, `update_transactional_message_content(transactional_id, content_id, data)` and `update_transactional_message_language(transactional_id, language, data)` take a Hash of the fields to send, like `{ subject: "Your order shipped", body: "..." }`. They overwrite that variant, and every later send uses it.
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_transactional_messages`.
+
 ### Trigger Broadcasts
 
 You can trigger [API-triggered broadcasts](https://customer.io/docs/api-triggered-broadcasts/) using the `APIClient`. Create a `TriggerBroadcastRequest` with the broadcast's numeric ID and optional audience/data parameters.
