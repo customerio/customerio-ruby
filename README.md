@@ -622,6 +622,44 @@ To change an action, `update_broadcast_action(broadcast_id, action_id, data)` an
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_broadcasts`.
 
+### Look up customers
+
+You can find people and read their profiles using the `APIClient`. A `customer_id` is a person's `id`, as a String or an Integer. To look a person up by another identifier, pass `id_type:` in `options`: `"id"`, `"email"`, `"phone"` or `"cio_id"` (`email` and `phone` work when they are identifiers in your workspace).
+
+* `get_customers_by_email(email)`: the people with this email address.
+* `search_customers(filter, options = {})`: the people who match a filter of segments and attributes, 50 at a time. `options` takes `:start` (the `next` cursor from the previous page) and `:limit`, up to 1000.
+* `get_customers_attributes(ids, options = {})`: the attributes and devices of up to 100 people. `options` takes `:id_type`.
+* `get_customer_attributes(customer_id, options = {})`: one person's attributes, devices and identifiers.
+* `get_customer_segments(customer_id, options = {})`: the segments the person belongs to.
+* `get_customer_relationships(customer_id, options = {})`: the objects the person is related to. `options` also takes `:start` and `:limit`.
+* `get_customer_activities(customer_id, options = {})`: the person's activities, 10 at a time. `options` also takes `:start`, `:limit`, `:type` (like `"event"`) and `:name` (an event or attribute name).
+* `get_customer_messages(customer_id, options = {})`: the messages sent to the person, from the last 6 months unless you set a window. `options` also takes `:start`, `:limit`, `:start_ts` and `:end_ts`.
+* `get_customer_subscription_preferences(customer_id, options = {})`: the person's subscription topics. `options` also takes `:language`, like `"fr"`, for translated topic names.
+* `get_customer_optouts(customer_id)`: the senders the person has opted out of, on each channel. Here `customer_id` is an `id` or a `cio_id`.
+
+Each call returns the parsed response, and other `options` keys are not sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  people = client.search_customers({ and: [{ segment: { id: 4 } }] }, limit: 10)
+  puts people["identifiers"].length, people["next"]
+
+  customer = client.get_customer_attributes("person@example.com", id_type: "email")["customer"]
+  puts customer["attributes"]
+
+  segments = client.get_customer_segments(customer["identifiers"]["id"])["segments"]
+  puts segments.map { |segment| segment["name"] }
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.get_customer_attributes("5")`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:

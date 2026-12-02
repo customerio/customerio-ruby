@@ -1784,4 +1784,329 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "customers" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:customer_body) do
+      {
+        customer: {
+          id: "5",
+          identifiers: { id: "5", email: "person@example.com", cio_id: "a3000001" },
+          attributes: { id: "5", email: "person@example.com", plan: "pro" },
+          timestamps: { id: 1520467200, email: 1520467200 },
+          unsubscribed: false,
+          devices: [],
+        },
+      }
+    end
+
+    describe "#get_customers_by_email" do
+      let(:body) { { results: [{ id: "5", email: "person+news@example.com", cio_id: "a3000001" }] } }
+
+      it "sends a GET request with the email, percent-encoded" do
+        stub = stub_request(:get, api_uri('/v1/customers?email=person%2Bnews%40example.com'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_customers_by_email("person+news@example.com")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/customers?email=a%40example.com'))
+          .to_return(status: 200, body: { results: [] }.to_json, headers: {})
+
+        client.get_customers_by_email("a@example.com")
+
+        expect(
+          a_request(:get, api_uri('/v1/customers?email=a%40example.com')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "raises an error when the email is not a non-empty string" do
+        [nil, "", " ", 5, ["a@example.com"]].each do |email|
+          expect {
+            client.get_customers_by_email(email)
+          }.to raise_error(ArgumentError, "email must be a non-empty string")
+        end
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        stub_request(:get, api_uri('/v1/customers?email=a%40example.com'))
+          .to_return(status: 400, body: { meta: { error: "no search parameter" } }.to_json, headers: {})
+
+        expect { client.get_customers_by_email("a@example.com") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("no search parameter")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#search_customers" do
+      let(:filter) { { and: [{ segment: { id: 4 } }, { attribute: { field: "plan", operator: "eq", value: "pro" } }] } }
+      let(:body) { { identifiers: [{ id: "5", email: "person@example.com", cio_id: "a3000001" }], ids: ["5"], next: "MDox" } }
+
+      it "sends a POST request with the filter to the customers path" do
+        stub_request(:post, api_uri('/v1/customers'))
+          .with(headers: request_headers, body: { filter: filter })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.search_customers(filter)).to eq(JSON.parse(body.to_json))
+      end
+
+      it "sends start and limit as a query string" do
+        stub = stub_request(:post, api_uri('/v1/customers'))
+          .with(query: { start: "MDox", limit: "100" }, body: { filter: filter })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.search_customers(filter, start: "MDox", limit: 100, id_type: "email")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is not a hash" do
+        [nil, "plan=pro", []].each do |bad|
+          expect {
+            client.search_customers(bad)
+          }.to raise_error(ArgumentError, "filter must be a hash")
+        end
+
+        expect {
+          client.search_customers(filter, "limit=1")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+
+    describe "#get_customers_attributes" do
+      let(:body) { { customers: [customer_body[:customer]] } }
+
+      it "sends a POST request with the ids as strings" do
+        stub_request(:post, api_uri('/v1/customers/attributes'))
+          .with(headers: request_headers, body: { ids: ["5", "6"] })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_customers_attributes([5, "6"])).to eq(JSON.parse(body.to_json))
+      end
+
+      it "sends id_type as a query string" do
+        stub = stub_request(:post, api_uri('/v1/customers/attributes'))
+          .with(query: { id_type: "email" }, body: { ids: ["person@example.com"] })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_customers_attributes(["person@example.com"], id_type: "email", limit: 1)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when ids is not a non-empty array of strings or integers" do
+        [nil, [], "5", [nil], [{ id: 5 }], [1.5]].each do |ids|
+          expect {
+            client.get_customers_attributes(ids)
+          }.to raise_error(ArgumentError, "ids must be a non-empty array of strings or integers")
+        end
+      end
+    end
+
+    describe "#get_customer_attributes" do
+      it "sends a GET request to the attributes path" do
+        stub = stub_request(:get, api_uri('/v1/customers/5/attributes'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: customer_body.to_json, headers: {})
+
+        expect(client.get_customer_attributes(5)).to eq(JSON.parse(customer_body.to_json))
+        expect(client.get_customer_attributes("5")).to eq(JSON.parse(customer_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "escapes the customer id and sends id_type" do
+        stub = stub_request(:get, api_uri('/v1/customers/person%2Bnews%40example.com%2F..%3F/attributes'))
+          .with(query: { id_type: "email" })
+          .to_return(status: 200, body: customer_body.to_json, headers: {})
+
+        client.get_customer_attributes("person+news@example.com/..?", id_type: "email", start: "x")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the customer id is empty" do
+        [nil, "", "  ", 1.5, :id, ["5"]].each do |customer_id|
+          expect {
+            client.get_customer_attributes(customer_id)
+          }.to raise_error(ArgumentError, "customer_id must be a non-empty string or an integer")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/customers/5/attributes'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_customer_attributes(5) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_customer_activities" do
+      let(:body) { { activities: [{ id: "01AB", type: "event", name: "purchase", timestamp: 1520467200 }], next: "17" } }
+
+      it "sends a GET request to the activities path" do
+        stub_request(:get, api_uri('/v1/customers/5/activities'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_customer_activities(5)).to eq(JSON.parse(body.to_json))
+      end
+
+      it "sends the filters it knows as a query string" do
+        stub = stub_request(:get, api_uri('/v1/customers/5/activities'))
+          .with(query: { id_type: "cio_id", start: "17", limit: "20", type: "event", name: "purchase" })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_customer_activities(
+          5,
+          id_type: "cio_id", start: "17", limit: 20, type: "event", name: "purchase", deleted: true,
+        )
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_customer_activities("")
+        }.to raise_error(ArgumentError, "customer_id must be a non-empty string or an integer")
+
+        expect {
+          client.get_customer_activities(5, "type=event")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+
+    describe "#get_customer_messages" do
+      let(:body) { { messages: [{ id: "abc", type: "email" }], next: "def" } }
+
+      it "sends a GET request to the messages path" do
+        stub_request(:get, api_uri('/v1/customers/5/messages'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_customer_messages(5)).to eq(JSON.parse(body.to_json))
+      end
+
+      it "sends the filters it knows as a query string" do
+        stub = stub_request(:get, api_uri('/v1/customers/5/messages'))
+          .with(query: { id_type: "id", start: "abc", limit: "10", start_ts: "1700000000", end_ts: "1700086400" })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_customer_messages(
+          5,
+          id_type: "id", start: "abc", limit: 10, start_ts: 1700000000, end_ts: 1700086400, state: "sent",
+        )
+
+        expect(stub).to have_been_requested
+      end
+    end
+
+    describe "#get_customer_relationships" do
+      let(:body) { { cio_relationships: [{ object_type_id: 1, identifiers: { object_id: "acme" } }], next: "MTow" } }
+
+      it "sends a GET request to the relationships path" do
+        stub_request(:get, api_uri('/v1/customers/5/relationships'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_customer_relationships(5)).to eq(JSON.parse(body.to_json))
+      end
+
+      it "sends id_type, start and limit as a query string" do
+        stub = stub_request(:get, api_uri('/v1/customers/a3000001/relationships'))
+          .with(query: { id_type: "cio_id", start: "MTow", limit: "5" })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_customer_relationships("a3000001", id_type: "cio_id", start: "MTow", limit: 5, sort: "desc")
+
+        expect(stub).to have_been_requested
+      end
+    end
+
+    describe "#get_customer_segments" do
+      let(:body) { { segments: [{ id: 4, name: "Pro plan", description: "" }] } }
+
+      it "sends a GET request to the segments path" do
+        stub_request(:get, api_uri('/v1/customers/5/segments'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_customer_segments(5)).to eq(JSON.parse(body.to_json))
+      end
+
+      it "sends id_type as a query string" do
+        stub = stub_request(:get, api_uri('/v1/customers/a%40example.com/segments?id_type=email'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_customer_segments("a@example.com", id_type: "email", limit: 1)
+
+        expect(stub).to have_been_requested
+      end
+    end
+
+    describe "#get_customer_subscription_preferences" do
+      let(:body) { { customer: { id: "5", topics: [{ id: "topic_1", subscribed: true, name: "News" }], unsubscribed: false } } }
+
+      it "sends a GET request to the subscription preferences path" do
+        stub_request(:get, api_uri('/v1/customers/5/subscription_preferences'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_customer_subscription_preferences(5)).to eq(JSON.parse(body.to_json))
+      end
+
+      it "sends id_type and language as a query string" do
+        stub = stub_request(:get, api_uri('/v1/customers/5/subscription_preferences'))
+          .with(query: { id_type: "id", language: "fr" })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_customer_subscription_preferences(5, id_type: "id", language: "fr", start: "x")
+
+        expect(stub).to have_been_requested
+      end
+    end
+
+    describe "#get_customer_optouts" do
+      let(:body) { { optouts: [{ from: "+15551234567", channel: "sms" }] } }
+
+      it "sends a GET request to the optouts path" do
+        stub = stub_request(:get, api_uri('/v1/customers/5/optouts'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_customer_optouts(5)).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "escapes the customer id" do
+        stub = stub_request(:get, api_uri('/v1/customers/a%2Fb/optouts'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_customer_optouts("a/b")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the customer id is empty" do
+        expect {
+          client.get_customer_optouts(nil)
+        }.to raise_error(ArgumentError, "customer_id must be a non-empty string or an integer")
+      end
+    end
+  end
 end
