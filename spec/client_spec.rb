@@ -988,4 +988,83 @@ describe Customerio::Client do
       expect { client.batch(operations) }.to raise_error(Customerio::InvalidResponse)
     end
   end
+
+  describe "#add_customers_to_segment" do
+    it "sends a POST request to the segment's add_customers API" do
+      stub = stub_request(:post, api_uri('/api/v1/segments/4/add_customers')).
+        with(body: json({ ids: ["1", 2] }), headers: request_headers).
+        to_return(status: 200, body: "", headers: {})
+
+      client.add_customers_to_segment(4, ["1", 2])
+
+      expect(stub).to have_been_requested
+    end
+
+    it "sends id_type as a query parameter, as given" do
+      stub_email = stub_request(:post, api_uri('/api/v1/segments/4/add_customers?id_type=email')).
+        with(body: json({ ids: ["jane@example.com"] })).
+        to_return(status: 200, body: "", headers: {})
+      stub_phone = stub_request(:post, api_uri('/api/v1/segments/4/add_customers?id_type=phone')).
+        with(body: json({ ids: ["+14165552368"] })).
+        to_return(status: 200, body: "", headers: {})
+
+      client.add_customers_to_segment("4", ["jane@example.com"], Customerio::IdentifierType::EMAIL)
+      client.add_customers_to_segment(4, ["+14165552368"], "phone")
+
+      expect(stub_email).to have_been_requested
+      expect(stub_phone).to have_been_requested
+    end
+
+    it "requires a segment_id and a non-empty array of ids" do
+      [nil, "", " "].each do |segment_id|
+        expect {
+          client.add_customers_to_segment(segment_id, ["1"])
+        }.to raise_error(Customerio::Client::ParamError, "segment_id must be a non-empty string")
+      end
+
+      [nil, [], "1"].each do |ids|
+        expect {
+          client.add_customers_to_segment(4, ids)
+        }.to raise_error(Customerio::Client::ParamError, "ids must be a non-empty array")
+      end
+
+      expect(a_request(:any, /track.customer.io/)).not_to have_been_made
+    end
+
+    it "raises an error on non-2xx response" do
+      stub_request(:post, api_uri('/api/v1/segments/4/add_customers')).
+        to_return(status: 400, body: "Bad request", headers: {})
+
+      expect { client.add_customers_to_segment(4, ["1"]) }.to raise_error(Customerio::InvalidResponse)
+    end
+  end
+
+  describe "#remove_customers_from_segment" do
+    it "sends a POST request to the segment's remove_customers API" do
+      stub = stub_request(:post, api_uri('/api/v1/segments/4/remove_customers')).
+        with(body: json({ ids: ["1", 2] }), headers: request_headers).
+        to_return(status: 200, body: "", headers: {})
+      stub_cio_id = stub_request(:post, api_uri('/api/v1/segments/4/remove_customers?id_type=cio_id')).
+        with(body: json({ ids: ["a3000001"] })).
+        to_return(status: 200, body: "", headers: {})
+
+      client.remove_customers_from_segment(4, ["1", 2])
+      client.remove_customers_from_segment(4, ["a3000001"], Customerio::IdentifierType::CIOID)
+
+      expect(stub).to have_been_requested
+      expect(stub_cio_id).to have_been_requested
+    end
+
+    it "requires a segment_id and a non-empty array of ids" do
+      expect {
+        client.remove_customers_from_segment("", ["1"])
+      }.to raise_error(Customerio::Client::ParamError, "segment_id must be a non-empty string")
+
+      expect {
+        client.remove_customers_from_segment(4, [])
+      }.to raise_error(Customerio::Client::ParamError, "ids must be a non-empty array")
+
+      expect(a_request(:any, /track.customer.io/)).not_to have_been_made
+    end
+  end
 end
