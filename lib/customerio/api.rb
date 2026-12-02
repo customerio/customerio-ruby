@@ -181,6 +181,127 @@ module Customerio
       deliver(transactional_path(transactional_id, "language", escape(language)), data, :put)
     end
 
+    # Lists the API-triggered broadcasts in the workspace. Returns the parsed
+    # response, `{ "broadcasts" => [...] }`.
+    def list_broadcasts
+      deliver(broadcast_path, nil, :get)
+    end
+
+    # Gets a broadcast by its numeric id. Returns the parsed response,
+    # `{ "broadcast" => {...} }`.
+    def get_broadcast(broadcast_id)
+      validate_whole_number!(broadcast_id, "broadcast_id")
+
+      deliver(broadcast_path(broadcast_id), nil, :get)
+    end
+
+    # Lists a broadcast's actions, one per language variant of each message.
+    # Returns the parsed response, `{ "actions" => [...] }`.
+    def get_broadcast_actions(broadcast_id)
+      validate_whole_number!(broadcast_id, "broadcast_id")
+
+      deliver(broadcast_path(broadcast_id, "actions"), nil, :get)
+    end
+
+    # Gets one action of a broadcast by the action's numeric id. Returns the
+    # parsed response, `{ "action" => {...} }`.
+    def get_broadcast_action(broadcast_id, action_id)
+      validate_whole_number!(broadcast_id, "broadcast_id")
+      validate_whole_number!(action_id, "action_id")
+
+      deliver(broadcast_path(broadcast_id, "actions", action_id), nil, :get)
+    end
+
+    # Gets the translation of a broadcast action in one language, such as
+    # "fr". An empty string gets the default language. Returns the parsed
+    # response, `{ "action" => {...} }`.
+    def get_broadcast_action_language(broadcast_id, action_id, language)
+      validate_whole_number!(broadcast_id, "broadcast_id")
+      validate_whole_number!(action_id, "action_id")
+      validate_language!(language)
+
+      deliver(broadcast_path(broadcast_id, "actions", action_id, "language", escape(language)), nil, :get)
+    end
+
+    # Gets the metrics of a broadcast action over time. For a message with
+    # translations, pass its multi_language_branch_action_id to get the
+    # total and a breakdown per language.
+    #
+    # options sets the window; each key is optional:
+    #   :period - "hours", "days", "weeks" or "months"
+    #   :steps  - how many periods to return
+    #   :type   - only this channel, like "email" or "push"
+    #
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "metric" => { "series" => {...} } }`.
+    def get_broadcast_action_metrics(broadcast_id, action_id, options = {})
+      validate_whole_number!(broadcast_id, "broadcast_id")
+      validate_whole_number!(action_id, "action_id")
+      path = broadcast_path(broadcast_id, "actions", action_id, "metrics")
+
+      deliver(with_query(path, options, %i[period steps type]), nil, :get)
+    end
+
+    # Gets the link click metrics of a broadcast action over time. options
+    # takes :period, :steps and :type, like #get_broadcast_action_metrics.
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "links" => [...] }`.
+    def get_broadcast_action_metrics_links(broadcast_id, action_id, options = {})
+      validate_whole_number!(broadcast_id, "broadcast_id")
+      validate_whole_number!(action_id, "action_id")
+      path = broadcast_path(broadcast_id, "actions", action_id, "metrics", "links")
+
+      deliver(with_query(path, options, %i[period steps type]), nil, :get)
+    end
+
+    # Lists the messages a broadcast sent.
+    #
+    # options filters and pages the list; each key is optional:
+    #   :start                 - the `next` cursor from the previous page
+    #   :limit                 - the most messages to return
+    #   :metric                - only messages with this metric, like "delivered"
+    #   :state                 - only messages in this state, like "sent"
+    #   :type                  - only this channel, like "email" or "push"
+    #   :start_ts, :end_ts     - only messages created in this window (Unix seconds)
+    #   :get_tracked_responses - true to include in-app survey responses
+    #
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "messages" => [...], "next" => "..." }`.
+    def get_broadcast_messages(broadcast_id, options = {})
+      validate_whole_number!(broadcast_id, "broadcast_id")
+      query = %i[start limit metric state type start_ts end_ts get_tracked_responses]
+
+      deliver(with_query(broadcast_path(broadcast_id, "messages"), options, query), nil, :get)
+    end
+
+    # Gets the metrics of a broadcast over time. options takes :period, :steps
+    # and :type, like #get_broadcast_action_metrics. Other keys are not sent.
+    # Returns the parsed response, `{ "metric" => { "series" => {...} } }`.
+    def get_broadcast_metrics(broadcast_id, options = {})
+      validate_whole_number!(broadcast_id, "broadcast_id")
+
+      deliver(with_query(broadcast_path(broadcast_id, "metrics"), options, %i[period steps type]), nil, :get)
+    end
+
+    # Gets the link click metrics of a broadcast over time. options takes
+    # :period and :steps, like #get_broadcast_action_metrics, and :unique,
+    # true to count each person's clicks once. Other keys are not sent.
+    # Returns the parsed response, `{ "links" => [...] }`.
+    def get_broadcast_metrics_links(broadcast_id, options = {})
+      validate_whole_number!(broadcast_id, "broadcast_id")
+      path = broadcast_path(broadcast_id, "metrics", "links")
+
+      deliver(with_query(path, options, %i[period steps unique]), nil, :get)
+    end
+
+    # Lists the times a broadcast was triggered. Returns the parsed response,
+    # `{ "triggers" => [...] }`.
+    def get_broadcast_triggers(broadcast_id)
+      validate_whole_number!(broadcast_id, "broadcast_id")
+
+      deliver(broadcast_path(broadcast_id, "triggers"), nil, :get)
+    end
+
     private
 
     def deliver(path, message, method = :post)
@@ -275,6 +396,10 @@ module Customerio
 
     def transactional_path(*segments)
       ["/v1/transactional", *segments].join("/")
+    end
+
+    def broadcast_path(*segments)
+      ["/v1/broadcasts", *segments].join("/")
     end
   end
 end

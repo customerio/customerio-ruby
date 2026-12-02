@@ -1312,4 +1312,348 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "broadcasts" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:broadcast_body) do
+      {
+        broadcast: {
+          id: 2,
+          deduplicate_id: "2:1520467200",
+          name: "Weekly digest",
+          type: "triggered_broadcast",
+          created: 1520467200,
+          updated: 1520467200,
+          active: true,
+          state: "running",
+          actions: [{ id: 5 }],
+          tags: [],
+        },
+      }
+    end
+
+    let(:action_body) do
+      {
+        action: {
+          id: 5,
+          broadcast_id: 2,
+          name: "Digest email",
+          type: "email",
+          language: "",
+          subject: "This week",
+          body: "<p>Hi</p>",
+        },
+      }
+    end
+
+    let(:metrics_body) { { metric: { series: { sent: [1, 2], delivered: [1, 2] } } } }
+    let(:links_body) { { links: [{ link: { id: 1, href: "https://example.com" }, metric: { series: { clicked: [1] } } }] } }
+
+    describe "#list_broadcasts" do
+      it "sends a GET request to the broadcasts path" do
+        body = { broadcasts: [broadcast_body[:broadcast]] }
+
+        stub_request(:get, api_uri('/v1/broadcasts'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_broadcasts).to eq(JSON.parse(body.to_json))
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/broadcasts'))
+          .to_return(status: 200, body: { broadcasts: [] }.to_json, headers: {})
+
+        client.list_broadcasts
+
+        expect(
+          a_request(:get, api_uri('/v1/broadcasts')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "handles other failures (5xx)" do
+        stub_request(:get, api_uri('/v1/broadcasts'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_broadcasts }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#get_broadcast" do
+      it "sends a GET request to the broadcast path" do
+        stub = stub_request(:get, api_uri('/v1/broadcasts/2'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: broadcast_body.to_json, headers: {})
+
+        expect(client.get_broadcast(2)).to eq(JSON.parse(broadcast_body.to_json))
+        expect(client.get_broadcast("2")).to eq(JSON.parse(broadcast_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the broadcast id is not a whole number" do
+        [nil, "", "abc", "2/../1", "1.5", 1.5, -2, "2\n"].each do |broadcast_id|
+          expect {
+            client.get_broadcast(broadcast_id)
+          }.to raise_error(ArgumentError, "broadcast_id must be a whole number")
+        end
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        err_json = { meta: { error: "example error" } }.to_json
+
+        stub_request(:get, api_uri('/v1/broadcasts/2'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.get_broadcast(2) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("example error")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/broadcasts/2'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_broadcast(2) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_broadcast_actions" do
+      it "sends a GET request to the actions path" do
+        body = { actions: [action_body[:action]] }
+
+        stub_request(:get, api_uri('/v1/broadcasts/2/actions'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_broadcast_actions(2)).to eq(JSON.parse(body.to_json))
+      end
+
+      it "raises an error when the broadcast id is not a whole number" do
+        expect {
+          client.get_broadcast_actions("abc")
+        }.to raise_error(ArgumentError, "broadcast_id must be a whole number")
+      end
+    end
+
+    describe "#get_broadcast_action" do
+      it "sends a GET request to the action path" do
+        stub_request(:get, api_uri('/v1/broadcasts/2/actions/5'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        expect(client.get_broadcast_action(2, "5")).to eq(JSON.parse(action_body.to_json))
+      end
+
+      it "raises an error when an id is not a whole number" do
+        expect {
+          client.get_broadcast_action("abc", 5)
+        }.to raise_error(ArgumentError, "broadcast_id must be a whole number")
+
+        expect {
+          client.get_broadcast_action(2, nil)
+        }.to raise_error(ArgumentError, "action_id must be a whole number")
+      end
+    end
+
+    describe "#get_broadcast_action_language" do
+      it "sends a GET request to the language path" do
+        stub_request(:get, api_uri('/v1/broadcasts/2/actions/5/language/fr'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        expect(client.get_broadcast_action_language(2, 5, "fr")).to eq(JSON.parse(action_body.to_json))
+      end
+
+      it "escapes the language" do
+        stub = stub_request(:get, api_uri('/v1/broadcasts/2/actions/5/language/x%2F..%3Fa%20b'))
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        client.get_broadcast_action_language(2, 5, "x/..?a b")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "asks for the default language when the language is empty" do
+        stub = stub_request(:get, api_uri('/v1/broadcasts/2/actions/5/language/'))
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        client.get_broadcast_action_language(2, 5, "")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_broadcast_action_language(2, "abc", "fr")
+        }.to raise_error(ArgumentError, "action_id must be a whole number")
+
+        [nil, :fr, 1].each do |language|
+          expect {
+            client.get_broadcast_action_language(2, 5, language)
+          }.to raise_error(ArgumentError, "language must be a string")
+        end
+      end
+    end
+
+    describe "#get_broadcast_action_metrics" do
+      it "sends a GET request to the action metrics path" do
+        stub_request(:get, api_uri('/v1/broadcasts/2/actions/5/metrics'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        expect(client.get_broadcast_action_metrics(2, 5)).to eq(JSON.parse(metrics_body.to_json))
+      end
+
+      it "sends period, steps and type as a query string" do
+        stub = stub_request(:get, api_uri('/v1/broadcasts/2/actions/5/metrics'))
+          .with(query: { period: "weeks", steps: "4", type: "email" })
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        client.get_broadcast_action_metrics(2, 5, period: "weeks", steps: 4, type: "email", unique: true)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when options is not a hash" do
+        expect {
+          client.get_broadcast_action_metrics(2, 5, "period=weeks")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+
+    describe "#get_broadcast_action_metrics_links" do
+      it "sends a GET request to the action link metrics path" do
+        stub_request(:get, api_uri('/v1/broadcasts/2/actions/5/metrics/links'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        expect(client.get_broadcast_action_metrics_links(2, 5)).to eq(JSON.parse(links_body.to_json))
+      end
+
+      it "sends period, steps and type as a query string" do
+        stub = stub_request(:get, api_uri('/v1/broadcasts/2/actions/5/metrics/links'))
+          .with(query: { period: "days", steps: "7", type: "email" })
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        client.get_broadcast_action_metrics_links(2, 5, period: "days", steps: 7, type: "email", unique: true)
+
+        expect(stub).to have_been_requested
+      end
+    end
+
+    describe "#get_broadcast_messages" do
+      let(:messages_body) { { messages: [{ id: "abc", type: "email" }], next: "def" } }
+
+      it "sends a GET request to the messages path" do
+        stub_request(:get, api_uri('/v1/broadcasts/2/messages'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: messages_body.to_json, headers: {})
+
+        expect(client.get_broadcast_messages(2)).to eq(JSON.parse(messages_body.to_json))
+      end
+
+      it "sends the filters it knows as a query string" do
+        stub = stub_request(:get, api_uri('/v1/broadcasts/2/messages'))
+          .with(query: {
+            start: "abc", limit: "10", metric: "delivered", state: "sent", type: "email",
+            start_ts: "1700000000", end_ts: "1700086400", get_tracked_responses: "true",
+          })
+          .to_return(status: 200, body: messages_body.to_json, headers: {})
+
+        client.get_broadcast_messages(
+          2,
+          start: "abc", limit: 10, metric: "delivered", state: "sent", type: "email",
+          start_ts: 1700000000, end_ts: 1700086400, get_tracked_responses: true,
+          campaign_id: 3,
+        )
+
+        expect(stub).to have_been_requested
+      end
+
+      it "leaves out options that are nil" do
+        stub = stub_request(:get, api_uri('/v1/broadcasts/2/messages?limit=5'))
+          .to_return(status: 200, body: messages_body.to_json, headers: {})
+
+        client.get_broadcast_messages(2, limit: 5, start: nil)
+
+        expect(stub).to have_been_requested
+      end
+    end
+
+    describe "#get_broadcast_metrics" do
+      it "sends a GET request to the metrics path" do
+        stub_request(:get, api_uri('/v1/broadcasts/2/metrics'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        expect(client.get_broadcast_metrics(2)).to eq(JSON.parse(metrics_body.to_json))
+      end
+
+      it "sends period, steps and type as a query string" do
+        stub = stub_request(:get, api_uri('/v1/broadcasts/2/metrics'))
+          .with(query: { period: "months", steps: "3", type: "push" })
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        client.get_broadcast_metrics(2, period: "months", steps: 3, type: "push", unique: true)
+
+        expect(stub).to have_been_requested
+      end
+    end
+
+    describe "#get_broadcast_metrics_links" do
+      it "sends a GET request to the link metrics path" do
+        stub_request(:get, api_uri('/v1/broadcasts/2/metrics/links'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        expect(client.get_broadcast_metrics_links(2)).to eq(JSON.parse(links_body.to_json))
+      end
+
+      it "sends period, steps and unique as a query string" do
+        stub = stub_request(:get, api_uri('/v1/broadcasts/2/metrics/links'))
+          .with(query: { period: "days", steps: "7", unique: "false" })
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        client.get_broadcast_metrics_links(2, period: "days", steps: 7, unique: false, type: "email")
+
+        expect(stub).to have_been_requested
+      end
+    end
+
+    describe "#get_broadcast_triggers" do
+      it "sends a GET request to the triggers path" do
+        body = { triggers: [{ id: 9, broadcast_id: 2, created_at: 1520467200, processed_at: 1520467260 }] }
+
+        stub_request(:get, api_uri('/v1/broadcasts/2/triggers'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_broadcast_triggers(2)).to eq(JSON.parse(body.to_json))
+      end
+
+      it "raises an error when the broadcast id is not a whole number" do
+        expect {
+          client.get_broadcast_triggers("abc")
+        }.to raise_error(ArgumentError, "broadcast_id must be a whole number")
+      end
+    end
+  end
 end
