@@ -2108,5 +2108,66 @@ describe Customerio::APIClient do
         }.to raise_error(ArgumentError, "customer_id must be a non-empty string or an integer")
       end
     end
+
+    describe "#update_customer_optouts" do
+      let(:optouts) { [{ from: "+15551234567", optout: true, channel: "whatsapp" }, { from: "+15557654321", optout: false }] }
+
+      it "sends a PUT request with the optouts and returns nil on 204" do
+        stub = stub_request(:put, api_uri('/v1/customers/5/optouts'))
+          .with(headers: request_headers, body: json(optouts: optouts))
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.update_customer_optouts(5, optouts)).to be_nil
+        expect(stub).to have_been_requested
+      end
+
+      it "escapes the customer id" do
+        stub = stub_request(:put, api_uri('/v1/customers/person%40example.com%2F..%3Fa%20b/optouts'))
+          .with(body: json(optouts: optouts))
+          .to_return(status: 204, body: "", headers: {})
+
+        client.update_customer_optouts("person@example.com/..?a b", optouts)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        ["", " ", nil, 1.5].each do |bad|
+          expect {
+            client.update_customer_optouts(bad, optouts)
+          }.to raise_error(ArgumentError, "customer_id must be a non-empty string or an integer")
+        end
+
+        [nil, [], { from: "+15551234567", optout: true }].each do |bad|
+          expect {
+            client.update_customer_optouts(5, bad)
+          }.to raise_error(ArgumentError, "optouts must be a non-empty array")
+        end
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        stub_request(:put, api_uri('/v1/customers/5/optouts'))
+          .to_return(status: 400, body: { meta: { error: "invalid optout channel" } }.to_json, headers: {})
+
+        expect { client.update_customer_optouts(5, [{ from: "+15551234567", optout: true, channel: "email" }]) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("invalid optout channel")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+
+      it "handles failures (404)" do
+        stub_request(:put, api_uri('/v1/customers/5/optouts'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.update_customer_optouts(5, optouts) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
   end
 end
