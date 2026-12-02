@@ -230,20 +230,19 @@ module Customerio
     # options sets the window; each key is optional:
     #   :period - "hours", "days", "weeks" or "months"
     #   :steps  - how many periods to return
-    #   :type   - only this channel, like "email" or "push"
     #
-    # Other keys are not sent. Returns the parsed response,
-    # `{ "metric" => { "series" => {...} } }`.
+    # The API takes the channel from the action itself. Other keys are not
+    # sent. Returns the parsed response, `{ "metric" => { "series" => {...} } }`.
     def get_broadcast_action_metrics(broadcast_id, action_id, options = {})
       validate_whole_number!(broadcast_id, "broadcast_id")
       validate_whole_number!(action_id, "action_id")
       path = broadcast_path(broadcast_id, "actions", action_id, "metrics")
 
-      deliver(with_query(path, options, %i[period steps type]), nil, :get)
+      deliver(with_query(path, options, %i[period steps]), nil, :get)
     end
 
     # Gets the link click metrics of a broadcast action over time. options
-    # takes :period, :steps and :type, like #get_broadcast_action_metrics.
+    # takes :period and :steps, like #get_broadcast_action_metrics.
     # Other keys are not sent. Returns the parsed response,
     # `{ "links" => [...] }`.
     def get_broadcast_action_metrics_links(broadcast_id, action_id, options = {})
@@ -251,7 +250,7 @@ module Customerio
       validate_whole_number!(action_id, "action_id")
       path = broadcast_path(broadcast_id, "actions", action_id, "metrics", "links")
 
-      deliver(with_query(path, options, %i[period steps type]), nil, :get)
+      deliver(with_query(path, options, %i[period steps]), nil, :get)
     end
 
     # Lists the messages a broadcast sent.
@@ -260,7 +259,6 @@ module Customerio
     #   :start                 - the `next` cursor from the previous page
     #   :limit                 - the most messages to return
     #   :metric                - only messages with this metric, like "delivered"
-    #   :state                 - only messages in this state, like "sent"
     #   :type                  - only this channel, like "email" or "push"
     #   :start_ts, :end_ts     - only messages created in this window (Unix seconds)
     #   :get_tracked_responses - true to include in-app survey responses
@@ -269,13 +267,14 @@ module Customerio
     # `{ "messages" => [...], "next" => "..." }`.
     def get_broadcast_messages(broadcast_id, options = {})
       validate_whole_number!(broadcast_id, "broadcast_id")
-      query = %i[start limit metric state type start_ts end_ts get_tracked_responses]
+      query = %i[start limit metric type start_ts end_ts get_tracked_responses]
 
       deliver(with_query(broadcast_path(broadcast_id, "messages"), options, query), nil, :get)
     end
 
-    # Gets the metrics of a broadcast over time. options takes :period, :steps
-    # and :type, like #get_broadcast_action_metrics. Other keys are not sent.
+    # Gets the metrics of a broadcast over time. options takes :period and
+    # :steps, like #get_broadcast_action_metrics, and :type, only this channel,
+    # like "email" or "push". Other keys are not sent.
     # Returns the parsed response, `{ "metric" => { "series" => {...} } }`.
     def get_broadcast_metrics(broadcast_id, options = {})
       validate_whole_number!(broadcast_id, "broadcast_id")

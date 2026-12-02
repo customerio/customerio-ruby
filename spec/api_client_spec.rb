@@ -1522,9 +1522,9 @@ describe Customerio::APIClient do
         expect(client.get_broadcast_action_metrics(2, 5)).to eq(JSON.parse(metrics_body.to_json))
       end
 
-      it "sends period, steps and type as a query string" do
+      it "sends period and steps as a query string" do
         stub = stub_request(:get, api_uri('/v1/broadcasts/2/actions/5/metrics'))
-          .with(query: { period: "weeks", steps: "4", type: "email" })
+          .with(query: { period: "weeks", steps: "4" })
           .to_return(status: 200, body: metrics_body.to_json, headers: {})
 
         client.get_broadcast_action_metrics(2, 5, period: "weeks", steps: 4, type: "email", unique: true)
@@ -1548,9 +1548,9 @@ describe Customerio::APIClient do
         expect(client.get_broadcast_action_metrics_links(2, 5)).to eq(JSON.parse(links_body.to_json))
       end
 
-      it "sends period, steps and type as a query string" do
+      it "sends period and steps as a query string" do
         stub = stub_request(:get, api_uri('/v1/broadcasts/2/actions/5/metrics/links'))
-          .with(query: { period: "days", steps: "7", type: "email" })
+          .with(query: { period: "days", steps: "7" })
           .to_return(status: 200, body: links_body.to_json, headers: {})
 
         client.get_broadcast_action_metrics_links(2, 5, period: "days", steps: 7, type: "email", unique: true)
@@ -1573,7 +1573,7 @@ describe Customerio::APIClient do
       it "sends the filters it knows as a query string" do
         stub = stub_request(:get, api_uri('/v1/broadcasts/2/messages'))
           .with(query: {
-            start: "abc", limit: "10", metric: "delivered", state: "sent", type: "email",
+            start: "abc", limit: "10", metric: "delivered", type: "email",
             start_ts: "1700000000", end_ts: "1700086400", get_tracked_responses: "true",
           })
           .to_return(status: 200, body: messages_body.to_json, headers: {})
