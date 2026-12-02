@@ -196,11 +196,19 @@ module Customerio
     end
 
     # Lists a broadcast's actions, one per language variant of each message.
-    # Returns the parsed response, `{ "actions" => [...] }`.
-    def get_broadcast_actions(broadcast_id)
+    # The API returns 10 at a time unless you set :limit.
+    #
+    # options pages the list; each key is optional:
+    #   :start - the `next` cursor from the previous page
+    #   :limit - the most actions to return
+    #   :sort  - "desc" for the newest first; the default is oldest first
+    #
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "actions" => [...], "next" => "..." }`.
+    def get_broadcast_actions(broadcast_id, options = {})
       validate_whole_number!(broadcast_id, "broadcast_id")
 
-      deliver(broadcast_path(broadcast_id, "actions"), nil, :get)
+      deliver(with_query(broadcast_path(broadcast_id, "actions"), options, %i[start limit sort]), nil, :get)
     end
 
     # Gets one action of a broadcast by the action's numeric id. Returns the
@@ -293,12 +301,20 @@ module Customerio
       deliver(with_query(path, options, %i[period steps unique]), nil, :get)
     end
 
-    # Lists the times a broadcast was triggered. Returns the parsed response,
+    # Lists the times a broadcast was triggered, newest first. The API returns
+    # 10 at a time unless you set :limit.
+    #
+    # options pages the list; each key is optional:
+    #   :start - a trigger id; only triggers older than it are returned, so
+    #            pass the last id of the previous page to get the next one
+    #   :limit - the most triggers to return
+    #
+    # Other keys are not sent. Returns the parsed response,
     # `{ "triggers" => [...] }`.
-    def get_broadcast_triggers(broadcast_id)
+    def get_broadcast_triggers(broadcast_id, options = {})
       validate_whole_number!(broadcast_id, "broadcast_id")
 
-      deliver(broadcast_path(broadcast_id, "triggers"), nil, :get)
+      deliver(with_query(broadcast_path(broadcast_id, "triggers"), options, %i[start limit]), nil, :get)
     end
 
     private

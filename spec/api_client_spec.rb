@@ -1446,6 +1446,19 @@ describe Customerio::APIClient do
         expect(client.get_broadcast_actions(2)).to eq(JSON.parse(body.to_json))
       end
 
+      it "sends start, limit and sort as a query string and returns next" do
+        body = { actions: [action_body[:action]], next: "MTA=" }
+
+        stub = stub_request(:get, api_uri('/v1/broadcasts/2/actions'))
+          .with(headers: get_request_headers, query: { start: "MTA=", limit: "1", sort: "desc" })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        page = client.get_broadcast_actions(2, start: "MTA=", limit: 1, sort: "desc", metric: "sent")
+
+        expect(stub).to have_been_requested
+        expect(page["next"]).to eq("MTA=")
+      end
+
       it "raises an error when the broadcast id is not a whole number" do
         expect {
           client.get_broadcast_actions("abc")
@@ -1647,6 +1660,16 @@ describe Customerio::APIClient do
           .to_return(status: 200, body: body.to_json, headers: {})
 
         expect(client.get_broadcast_triggers(2)).to eq(JSON.parse(body.to_json))
+      end
+
+      it "sends start and limit as a query string" do
+        stub = stub_request(:get, api_uri('/v1/broadcasts/2/triggers'))
+          .with(headers: get_request_headers, query: { start: "9", limit: "5" })
+          .to_return(status: 200, body: { triggers: [] }.to_json, headers: {})
+
+        client.get_broadcast_triggers(2, start: 9, limit: 5, sort: "desc")
+
+        expect(stub).to have_been_requested
       end
 
       it "raises an error when the broadcast id is not a whole number" do
