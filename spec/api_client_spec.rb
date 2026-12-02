@@ -1548,9 +1548,9 @@ describe Customerio::APIClient do
         expect(client.get_broadcast_action_metrics_links(2, 5)).to eq(JSON.parse(links_body.to_json))
       end
 
-      it "sends period and steps as a query string" do
+      it "sends period, steps and unique as a query string" do
         stub = stub_request(:get, api_uri('/v1/broadcasts/2/actions/5/metrics/links'))
-          .with(query: { period: "days", steps: "7" })
+          .with(query: { period: "days", steps: "7", unique: "true" })
           .to_return(status: 200, body: links_body.to_json, headers: {})
 
         client.get_broadcast_action_metrics_links(2, 5, period: "days", steps: 7, type: "email", unique: true)

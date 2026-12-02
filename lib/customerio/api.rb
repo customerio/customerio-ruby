@@ -242,15 +242,15 @@ module Customerio
     end
 
     # Gets the link click metrics of a broadcast action over time. options
-    # takes :period and :steps, like #get_broadcast_action_metrics.
-    # Other keys are not sent. Returns the parsed response,
-    # `{ "links" => [...] }`.
+    # takes :period and :steps, like #get_broadcast_action_metrics, and
+    # :unique, true to count each person's clicks once. Other keys are not
+    # sent. Returns the parsed response, `{ "links" => [...] }`.
     def get_broadcast_action_metrics_links(broadcast_id, action_id, options = {})
       validate_whole_number!(broadcast_id, "broadcast_id")
       validate_whole_number!(action_id, "action_id")
       path = broadcast_path(broadcast_id, "actions", action_id, "metrics", "links")
 
-      deliver(with_query(path, options, %i[period steps]), nil, :get)
+      deliver(with_query(path, options, %i[period steps unique]), nil, :get)
     end
 
     # Lists the messages a broadcast sent.
