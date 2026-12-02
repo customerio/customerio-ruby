@@ -1174,7 +1174,7 @@ describe Customerio::APIClient do
       it "sends the filters it knows as a query string" do
         stub = stub_request(:get, api_uri('/v1/transactional/2/messages'))
           .with(query: {
-            start: "abc", limit: "10", metric: "delivered", state: "sent",
+            start: "abc", limit: "10", metric: "delivered",
             start_ts: "1700000000", end_ts: "1700086400", get_tracked_responses: "false",
           })
           .to_return(status: 200, body: deliveries_body.to_json, headers: {})

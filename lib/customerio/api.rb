@@ -119,7 +119,6 @@ module Customerio
     #   :start                 - the `next` cursor from the previous page
     #   :limit                 - the most deliveries to return
     #   :metric                - only deliveries with this metric, like "delivered"
-    #   :state                 - only deliveries in this state, like "sent"
     #   :start_ts, :end_ts     - only deliveries created in this window (Unix seconds)
     #   :get_tracked_responses - true to include in-app survey responses
     #
@@ -127,7 +126,7 @@ module Customerio
     # `{ "messages" => [...], "next" => "..." }`.
     def get_transactional_message_deliveries(transactional_id, options = {})
       validate_whole_number!(transactional_id, "transactional_id")
-      query = %i[start limit metric state start_ts end_ts get_tracked_responses]
+      query = %i[start limit metric start_ts end_ts get_tracked_responses]
 
       deliver(with_query(transactional_path(transactional_id, "messages"), options, query), nil, :get)
     end
