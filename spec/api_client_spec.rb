@@ -1678,5 +1678,110 @@ describe Customerio::APIClient do
         }.to raise_error(ArgumentError, "broadcast_id must be a whole number")
       end
     end
+
+    describe "#update_broadcast_action" do
+      let(:data) { { subject: "This week", body: "<p>Hello</p>" } }
+
+      it "sends a PUT request with the data to the action path" do
+        stub_request(:put, api_uri('/v1/broadcasts/2/actions/5'))
+          .with(headers: request_headers, body: data)
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        expect(client.update_broadcast_action(2, "5", data)).to eq(JSON.parse(action_body.to_json))
+      end
+
+      it "sends only the fields given" do
+        stub = stub_request(:put, api_uri('/v1/broadcasts/2/actions/5'))
+          .with(body: { sending_state: "draft" })
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        client.update_broadcast_action(2, 5, sending_state: "draft")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.update_broadcast_action("abc", 5, data)
+        }.to raise_error(ArgumentError, "broadcast_id must be a whole number")
+
+        expect {
+          client.update_broadcast_action(2, "5/..", data)
+        }.to raise_error(ArgumentError, "action_id must be a whole number")
+
+        [nil, "body", []].each do |bad|
+          expect {
+            client.update_broadcast_action(2, 5, bad)
+          }.to raise_error(ArgumentError, "data must be a hash")
+        end
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        err_json = { meta: { error: "example error" } }.to_json
+
+        stub_request(:put, api_uri('/v1/broadcasts/2/actions/5'))
+          .with(body: data)
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.update_broadcast_action(2, 5, data) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("example error")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#update_broadcast_action_language" do
+      let(:data) { { subject: "Cette semaine", body: "<p>Bonjour</p>" } }
+
+      it "sends a PUT request with the data to the language path" do
+        stub_request(:put, api_uri('/v1/broadcasts/2/actions/5/language/fr'))
+          .with(headers: request_headers, body: data)
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        expect(client.update_broadcast_action_language(2, 5, "fr", data)).to eq(JSON.parse(action_body.to_json))
+      end
+
+      it "escapes the language" do
+        stub = stub_request(:put, api_uri('/v1/broadcasts/2/actions/5/language/x%2F..%3Fa%20b'))
+          .with(body: data)
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        client.update_broadcast_action_language(2, 5, "x/..?a b", data)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "updates the default language when the language is empty" do
+        stub = stub_request(:put, api_uri('/v1/broadcasts/2/actions/5/language/'))
+          .with(body: data)
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        client.update_broadcast_action_language(2, 5, "", data)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.update_broadcast_action_language("abc", 5, "fr", data)
+        }.to raise_error(ArgumentError, "broadcast_id must be a whole number")
+
+        expect {
+          client.update_broadcast_action_language(2, nil, "fr", data)
+        }.to raise_error(ArgumentError, "action_id must be a whole number")
+
+        [nil, :fr, 1].each do |language|
+          expect {
+            client.update_broadcast_action_language(2, 5, language, data)
+          }.to raise_error(ArgumentError, "language must be a string")
+        end
+
+        expect {
+          client.update_broadcast_action_language(2, 5, "fr", nil)
+        }.to raise_error(ArgumentError, "data must be a hash")
+      end
+    end
   end
 end
