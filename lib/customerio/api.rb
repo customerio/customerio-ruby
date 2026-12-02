@@ -157,10 +157,10 @@ module Customerio
       deliver(with_query(path, options, %i[period steps unique]), nil, :get)
     end
 
-    # Replaces the body and other fields of a transactional message's content
-    # variant, by the variant's numeric id. data is a Hash of the fields to
-    # send, like `{ body: "...", subject: "..." }`; the variant is overwritten
-    # and future sends use it. Returns the parsed response.
+    # Updates a transactional message's content variant, by the variant's
+    # numeric id. data is a Hash of the fields to change, like
+    # `{ body: "...", subject: "..." }`; only those fields change, and later
+    # sends use the updated variant. Returns the parsed response.
     def update_transactional_message_content(transactional_id, content_id, data)
       validate_whole_number!(transactional_id, "transactional_id")
       validate_whole_number!(content_id, "content_id")
@@ -169,10 +169,10 @@ module Customerio
       deliver(transactional_path(transactional_id, "content", content_id), data, :put)
     end
 
-    # Replaces the body and other fields of a transactional message's variant
-    # in one language, such as "fr". An empty string updates the default
-    # language. data is a Hash of the fields to send; the variant is
-    # overwritten and future sends use it. Returns the parsed response.
+    # Updates a transactional message's variant in one language, such as
+    # "fr". An empty string updates the default language. data is a Hash of
+    # the fields to change; only those fields change, and later sends use the
+    # updated variant. Returns the parsed response.
     def update_transactional_message_language(transactional_id, language, data)
       validate_whole_number!(transactional_id, "transactional_id")
       validate_language!(language)

@@ -539,7 +539,7 @@ rescue Customerio::InvalidResponse => e
 end
 ```
 
-To change a message's content, `update_transactional_message_content(transactional_id, content_id, data)` and `update_transactional_message_language(transactional_id, language, data)` take a Hash of the fields to send, like `{ subject: "Your order shipped", body: "..." }`. They overwrite that variant, and every later send uses it.
+To change a message's content, `update_transactional_message_content(transactional_id, content_id, data)` and `update_transactional_message_language(transactional_id, language, data)` take a Hash of the fields to change, like `{ subject: "Your order shipped", body: "..." }`. Only the fields you send change, and every later send uses the updated variant.
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_transactional_messages`.
 
