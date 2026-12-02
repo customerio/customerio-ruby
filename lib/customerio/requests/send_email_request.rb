@@ -27,6 +27,7 @@ module Customerio
       disable_css_preprocessing
       send_at
       language
+      auto_create
     ].freeze
 
     attr_reader :message

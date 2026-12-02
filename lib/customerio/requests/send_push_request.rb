@@ -19,6 +19,9 @@ module Customerio
       sound
       custom_data
       custom_device
+      custom_payload
+      platform
+      auto_create
     ].freeze
 
     attr_reader :message
