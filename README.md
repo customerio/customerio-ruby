@@ -593,6 +593,26 @@ You can target the broadcast audience in several ways. Only one audience option 
 
 If you omit the audience option, the broadcast uses its default audience configured in the UI.
 
+You can also schedule the send, let it expire, pace it, or narrow the audience. These options are sent as given:
+
+- `scheduled_at`: a Unix timestamp in seconds. Omit it or pass `0` to send now. The API refuses a time more than 5 minutes in the past.
+- `expires_after`: a number of seconds, up to 30 days, after which messages that haven't gone out yet are dropped. It runs from `scheduled_at`, or from the request when you don't schedule. A rate-limited send without it expires after 30 days.
+- `rate_limit`: a hash with `rate` (people per period, from 1 to 10000000), `period` (`"minute"`, `"hour"` or `"day"`) and an optional `spread` (`true` by default: people enter at an even pace across the period; `false`: the whole `rate` enters at the start of each period).
+- `filter`: a hash of `segment`, `attribute` and `device_attribute` conditions, combined with `and`, `or` and `not`, that keeps only the people who also match it. It needs `recipients` or a non-empty `ids`, `emails`, `per_user_data` or `data_file_url`.
+
+```ruby
+request = Customerio::TriggerBroadcastRequest.new(
+  broadcast_id: 12,
+  ids: ["person_1", "person_2"],
+  scheduled_at: 1796128200,
+  expires_after: 3600,
+  rate_limit: { rate: 1000, period: "hour" },
+  filter: { device_attribute: { field: "id", operator: "exists" } },
+)
+
+client.trigger_broadcast(request)
+```
+
 ### Read and update broadcasts
 
 You can look up your API-triggered broadcasts, their messages and their metrics, and change their actions, using the `APIClient`. Ids are the numeric ids of the broadcast and of its actions, as an Integer or a String of digits. A `language` is a code like `"fr"`; an empty string means the default language.

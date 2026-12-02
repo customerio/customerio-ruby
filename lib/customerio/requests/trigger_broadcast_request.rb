@@ -4,7 +4,21 @@ module Customerio
   class TriggerBroadcastRequest
     AUDIENCE_FIELDS = %i[recipients emails ids per_user_data data_file_url].freeze
 
-    OPTIONAL_FIELDS = %i[data email_add_duplicates email_ignore_missing id_ignore_missing].freeze
+    # Optional top-level fields, sent as given. scheduled_at is a Unix timestamp in seconds (0 or
+    # omitted sends now); expires_after is a number of seconds, up to 30 days (0 or omitted: no
+    # expiry); rate_limit is a Hash like { rate: 1000, period: "hour", spread: true }; filter is a
+    # Hash of segment, attribute and device_attribute conditions, combined with and, or and not,
+    # that narrows recipients or a non-empty ids, emails, per_user_data or data_file_url list.
+    OPTIONAL_FIELDS = %i[
+      data
+      email_add_duplicates
+      email_ignore_missing
+      id_ignore_missing
+      scheduled_at
+      expires_after
+      rate_limit
+      filter
+    ].freeze
 
     attr_reader :broadcast_id, :message
 
