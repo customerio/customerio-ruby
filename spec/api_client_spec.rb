@@ -876,7 +876,7 @@ describe Customerio::APIClient do
       expect(client.send_email(req)).to eq({ "delivery_id" => 1 })
     end
 
-    it "sends auto_create, custom_payload and platform on a push" do
+    it "sends auto_create and custom_payload on a push" do
       custom_payload = {
         ios: { apns: { aps: { sound: "default" } } },
         android: { message: { data: { key: "value" } } },
@@ -886,11 +886,10 @@ describe Customerio::APIClient do
         identifiers: { id: "c1" },
         transactional_message_id: "welcome",
         custom_payload: custom_payload,
-        platform: "ios",
         auto_create: true,
       )
 
-      expect(req.message).to include(custom_payload: custom_payload, platform: "ios", auto_create: true)
+      expect(req.message).to include(custom_payload: custom_payload, auto_create: true)
 
       stub_request(:post, api_uri('/v1/send/push'))
         .with(headers: request_headers, body: req.message)

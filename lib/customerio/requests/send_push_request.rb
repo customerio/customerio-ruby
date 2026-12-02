@@ -20,7 +20,6 @@ module Customerio
       custom_data
       custom_device
       custom_payload
-      platform
       auto_create
     ].freeze
 
