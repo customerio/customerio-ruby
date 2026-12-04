@@ -167,6 +167,23 @@ module Customerio
       @client.request_and_verify_response(:post, batch_path, batch: operations)
     end
 
+    # Adds people to a manual segment. `segment_id` is the segment's numeric id.
+    # `ids` is a non-empty array of up to 1000 identifiers, all of the kind
+    # `id_type` names: "id" (the API's default when `id_type` is nil), "email",
+    # "cio_id" or "phone" (E.164 format). `email` and `phone` work only when they
+    # are identifiers in your workspace. The API doesn't check that the people
+    # exist and doesn't create profiles. Data-driven segments can't be changed
+    # this way.
+    def add_customers_to_segment(segment_id, ids, id_type = nil)
+      change_segment(segment_id, ids, id_type, "add_customers")
+    end
+
+    # Removes people from a manual segment. The arguments work as in
+    # #add_customers_to_segment.
+    def remove_customers_from_segment(segment_id, ids, id_type = nil)
+      change_segment(segment_id, ids, id_type, "remove_customers")
+    end
+
     private
 
     def escape(val)
@@ -210,6 +227,10 @@ module Customerio
       "/api/v2/batch"
     end
 
+    def segment_path(segment_id, action)
+      "/api/v1/segments/#{escape(segment_id)}/#{action}"
+    end
+
     def create_or_update(attributes = {})
       attributes = symbolize_keys(attributes)
       if empty?(attributes[:id]) && empty?(attributes[:cio_id]) && empty?(attributes[:customer_id])
@@ -238,6 +259,15 @@ module Customerio
 
       url = customer_path(customer_id)
       @client.request_and_verify_response(:put, url, attributes)
+    end
+
+    def change_segment(segment_id, ids, id_type, action)
+      raise ParamError, "segment_id must be a non-empty string" if empty?(segment_id)
+      raise ParamError, "ids must be a non-empty array" unless ids.is_a?(Array) && !ids.empty?
+
+      path = segment_path(segment_id, action)
+      path += "?id_type=#{escape(id_type)}" unless empty?(id_type)
+      @client.request_and_verify_response(:post, path, ids: ids)
     end
 
     def create_customer_event(customer_id, event_name, attributes = {}, id: nil, timestamp: nil)

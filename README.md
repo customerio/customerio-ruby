@@ -353,6 +353,17 @@ Start tracking events and identifies again for a previously suppressed customer.
 $customerio.unsuppress(5)
 ```
 
+### Add or remove people in a manual segment
+
+Add people to a manual segment, or remove them, by the segment's numeric id. Pass up to 1000 identifiers per call, all of the kind the optional `id_type` names: `"id"` (the default), `"email"`, `"cio_id"` or `"phone"` (E.164 format, like `"+14165552368"`). `email` and `phone` work only when they are identifiers in your workspace.
+
+```ruby
+$customerio.add_customers_to_segment(4, ["5", "6"])
+$customerio.remove_customers_from_segment(4, ["jane@example.com"], Customerio::IdentifierType::EMAIL)
+```
+
+The API doesn't check that the people exist and doesn't create profiles. Data-driven segments can't be changed this way. With the one-key client, these calls are on `cio.track_client`.
+
 ### Batch operations
 
 You can send up to 500KB of operations in a single request using the [Track v2 batch endpoint](https://customer.io/docs/api/track/#tag/Track-v2/operation/batch). Each operation can identify, track events, or delete people and objects.
