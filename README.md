@@ -774,6 +774,39 @@ export = client.create_deliveries_export(campaign_id: 46, metric: "delivered", s
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_exports`.
 
+### Read objects
+
+You can find objects, like companies or accounts, and read them using the `APIClient`. An `object_type_id` is the type's numeric id from `list_object_types`, as an Integer or a String of digits. An `object_id` is the object's `object_id`, as a String or an Integer; to use its `cio_object_id` instead, pass `id_type: "cio_object_id"` in `options`.
+
+* `list_object_types`: the object types in the workspace, each with the `id` the other calls take.
+* `find_objects(object_type_id, filter, options = {})`: the objects of one type that match a filter, 50 at a time. Each `object_attribute` condition needs a `type_id` that matches `object_type_id`. `options` takes `:start` (the `next` cursor from the previous page) and `:limit`, up to 1000. It only reads.
+* `get_object_attributes(object_type_id, object_id, options = {})`: one object's attributes, when each was set, and its identifiers.
+* `get_object_relationships(object_type_id, object_id, options = {})`: the people related to the object, 50 at a time. `options` also takes `:start` and `:limit`.
+
+Each call returns the parsed response, and other `options` keys are not sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  type = client.list_object_types["types"].find { |t| t["name"] == "Companies" }
+
+  filter = { and: [{ object_attribute: { field: "plan", operator: "eq", value: "pro", type_id: type["id"] } }] }
+  found = client.find_objects(type["id"], filter, limit: 10)
+
+  found["ids"].each do |object_id|
+    puts client.get_object_attributes(type["id"], object_id)["object"]["attributes"]
+    puts client.get_object_relationships(type["id"], object_id)["cio_relationships"].length
+  end
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_object_types`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:
