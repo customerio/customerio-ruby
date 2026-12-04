@@ -549,6 +549,120 @@ describe Customerio::APIClient do
       expect(client.trigger_broadcast(req)).to eq({ "trigger_id" => "abc123" })
     end
 
+    it "sends scheduled_at, expires_after and rate_limit at the top level" do
+      req = Customerio::TriggerBroadcastRequest.new(
+        broadcast_id: 12,
+        data: { headline: "Test" },
+        recipients: { segment: { id: 7 } },
+        scheduled_at: 1796128200,
+        expires_after: 3600,
+        rate_limit: { rate: 1000, period: "hour", spread: false },
+      )
+
+      body = {
+        data: { headline: "Test" },
+        recipients: { segment: { id: 7 } },
+        scheduled_at: 1796128200,
+        expires_after: 3600,
+        rate_limit: { rate: 1000, period: "hour", spread: false },
+      }
+
+      stub_request(:post, api_uri('/v1/campaigns/12/triggers'))
+        .with(headers: request_headers, body: body.to_json)
+        .to_return(status: 200, body: { trigger_id: "abc123" }.to_json, headers: {})
+
+      expect(client.trigger_broadcast(req)).to eq({ "trigger_id" => "abc123" })
+    end
+
+    it "sends a rate_limit without spread, and zero schedule and expiry, as given" do
+      req = Customerio::TriggerBroadcastRequest.new(
+        broadcast_id: 12,
+        ids: [1, 2],
+        scheduled_at: 0,
+        expires_after: 0,
+        rate_limit: { rate: 50, period: "minute" },
+      )
+
+      body = { ids: [1, 2], scheduled_at: 0, expires_after: 0, rate_limit: { rate: 50, period: "minute" } }
+
+      stub_request(:post, api_uri('/v1/campaigns/12/triggers'))
+        .with(headers: request_headers, body: body.to_json)
+        .to_return(status: 200, body: { trigger_id: "abc123" }.to_json, headers: {})
+
+      expect(client.trigger_broadcast(req)).to eq({ "trigger_id" => "abc123" })
+    end
+
+    it "sends a device_attribute filter next to an ids audience" do
+      filter = { device_attribute: { field: "id", operator: "exists" } }
+
+      req = Customerio::TriggerBroadcastRequest.new(
+        broadcast_id: 12,
+        ids: %w[a b],
+        id_ignore_missing: true,
+        filter: filter,
+      )
+
+      body = { ids: %w[a b], id_ignore_missing: true, filter: filter }
+
+      stub_request(:post, api_uri('/v1/campaigns/12/triggers'))
+        .with(headers: request_headers, body: body.to_json)
+        .to_return(status: 200, body: { trigger_id: "abc123" }.to_json, headers: {})
+
+      expect(client.trigger_broadcast(req)).to eq({ "trigger_id" => "abc123" })
+    end
+
+    it "sends a nested and, or and not filter with an emails audience and a schedule" do
+      filter = {
+        and: [
+          { attribute: { field: "plan", operator: "eq", value: "pro" } },
+          {
+            or: [
+              { segment: { id: 3 } },
+              { device_attribute: { field: "platform", operator: "eq", value: "ios" } },
+            ],
+          },
+        ],
+        not: { device_attribute: { field: "id", operator: "exists", inverse: true } },
+      }
+
+      req = Customerio::TriggerBroadcastRequest.new(
+        broadcast_id: 12,
+        emails: ["a@example.com"],
+        filter: filter,
+        scheduled_at: 1796128200,
+      )
+
+      body = { emails: ["a@example.com"], filter: filter, scheduled_at: 1796128200 }
+
+      stub_request(:post, api_uri('/v1/campaigns/12/triggers'))
+        .with(headers: request_headers, body: body.to_json)
+        .to_return(status: 200, body: { trigger_id: "abc123" }.to_json, headers: {})
+
+      expect(client.trigger_broadcast(req)).to eq({ "trigger_id" => "abc123" })
+    end
+
+    it "builds the same message as before when none of the new fields are given" do
+      shapes = [
+        [{ broadcast_id: 12 }, {}],
+        [
+          { broadcast_id: 12, data: { headline: "Test" }, recipients: { segment: { id: 7 } }, unknown: 1 },
+          { data: { headline: "Test" }, recipients: { segment: { id: 7 } } },
+        ],
+        [
+          { broadcast_id: 12, emails: ["a@example.com"], email_add_duplicates: false, email_ignore_missing: true },
+          { emails: ["a@example.com"], email_add_duplicates: false, email_ignore_missing: true },
+        ],
+        [
+          { broadcast_id: 12, per_user_data: [{ id: "a", data: {} }], "scheduled_at" => 1796128200 },
+          { per_user_data: [{ id: "a", data: {} }] },
+        ],
+      ]
+
+      shapes.each do |opts, message|
+        expect(Customerio::TriggerBroadcastRequest.new(opts).message).to eq(message)
+      end
+    end
+
     it "raises an error when broadcast_id is missing" do
       expect {
         Customerio::TriggerBroadcastRequest.new(data: { headline: "Test" })
