@@ -6,9 +6,10 @@ module Customerio
 
     # Optional top-level fields, sent as given. scheduled_at is a Unix timestamp in seconds (0 or
     # omitted sends now); expires_after is a number of seconds, up to 30 days (0 or omitted: no
-    # expiry); rate_limit is a Hash like { rate: 1000, period: "hour", spread: true }; filter is a
-    # Hash of segment, attribute and device_attribute conditions, combined with and, or and not,
-    # that narrows recipients or a non-empty ids, emails, per_user_data or data_file_url list.
+    # expiry, but a rate-limited send without it expires after 30 days); rate_limit is a Hash like
+    # { rate: 1000, period: "hour", spread: true }; filter is a Hash of segment, attribute and
+    # device_attribute conditions, combined with and, or and not, that narrows recipients or a
+    # non-empty ids, emails, per_user_data or data_file_url list.
     OPTIONAL_FIELDS = %i[
       data
       email_add_duplicates
