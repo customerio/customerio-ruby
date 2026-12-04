@@ -737,6 +737,43 @@ client.delete_segment(segment_id)
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_segments`.
 
+### Export data
+
+You can export people or deliveries to a CSV file using the `APIClient`. An export runs in the background: start it, poll `get_export` until its `status` is `"done"`, then ask `download_export` for a link to the file. An `export_id` is the export's numeric id, as an Integer or a String of digits.
+
+* `create_customers_export(filters, attributes = nil)`: exports the people who match `filters`, built like the filter `search_customers` takes. `attributes` is an Array of attribute names to add as columns.
+* `create_deliveries_export(options = {})`: exports messages. `options` takes one of `:newsletter_id`, `:campaign_id`, `:action_id`, `:template_id` or `:transactional_message_id` to pick the source (with several, only the first of `:action_id`, `:campaign_id`, `:template_id`, `:newsletter_id`, `:transactional_message_id` counts; with none, every delivery in the window), and `:start`, `:end`, `:attributes`, `:metric` and `:drafts` (`true` exports drafts instead of sent messages). Without `:start` it covers the last 6 months, or all of a one-time send; windows over 1 year are refused.
+* `get_export(export_id)`: one export, with its `status` (`"pending"`, `"done"` or `"failed"`).
+* `download_export(export_id)`: a link to the file that expires after 15 minutes; it doesn't fetch the file.
+* `list_exports`: the recent exports, newest first. `exports` is `nil` when there are none.
+
+Each call returns the parsed response, and other `options` keys are not sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  export = client.create_customers_export({ and: [{ segment: { id: 3 } }] }, ["email", "plan"])["export"]
+
+  while export["status"] == "pending"
+    sleep 10
+    export = client.get_export(export["id"])["export"]
+  end
+
+  puts client.download_export(export["id"])["url"] if export["status"] == "done"
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+```ruby
+export = client.create_deliveries_export(campaign_id: 46, metric: "delivered", start: 1717200000)["export"]
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_exports`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:
