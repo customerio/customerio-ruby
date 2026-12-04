@@ -3837,4 +3837,476 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "campaigns" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:campaign_body) do
+      {
+        campaign: {
+          id: 3,
+          deduplicate_id: "3:1520467200",
+          name: "Onboarding",
+          type: "segment",
+          created: 1520467200,
+          updated: 1520467200,
+          active: true,
+          state: "running",
+          actions: [{ id: 7 }],
+          tags: [],
+        },
+      }
+    end
+
+    let(:action_body) do
+      {
+        action: {
+          id: 7,
+          campaign_id: 3,
+          name: "Welcome email",
+          type: "email",
+          language: "",
+          subject: "Welcome",
+          body: "<p>Hi</p>",
+        },
+      }
+    end
+
+    let(:metrics_body) { { metric: { series: { sent: [1, 2], delivered: [1, 2] } } } }
+    let(:links_body) { { links: [{ link: { id: 1, href: "https://example.com" }, metric: { series: { clicked: [1] } } }] } }
+
+    describe "#list_campaigns" do
+      it "sends a GET request to the campaigns path" do
+        body = { campaigns: [campaign_body[:campaign]] }
+
+        stub_request(:get, api_uri('/v1/campaigns'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_campaigns).to eq(JSON.parse(body.to_json))
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/campaigns'))
+          .to_return(status: 200, body: { campaigns: [] }.to_json, headers: {})
+
+        client.list_campaigns
+
+        expect(
+          a_request(:get, api_uri('/v1/campaigns')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "handles other failures (5xx)" do
+        stub_request(:get, api_uri('/v1/campaigns'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_campaigns }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#get_campaign" do
+      it "sends a GET request to the campaign path" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: campaign_body.to_json, headers: {})
+
+        expect(client.get_campaign(3)).to eq(JSON.parse(campaign_body.to_json))
+        expect(client.get_campaign("3")).to eq(JSON.parse(campaign_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the campaign id is not a whole number" do
+        [nil, "", "abc", "3/../1", "1.5", 1.5, -3, "3\n"].each do |campaign_id|
+          expect {
+            client.get_campaign(campaign_id)
+          }.to raise_error(ArgumentError, "campaign_id must be a whole number")
+        end
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        err_json = { errors: [{ detail: "example error", status: "400" }] }.to_json
+
+        stub_request(:get, api_uri('/v1/campaigns/3'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.get_campaign(3) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("example error")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/campaigns/3'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_campaign(3) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_campaign_actions" do
+      it "sends a GET request to the actions path" do
+        body = { actions: [action_body[:action]] }
+
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/actions'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_campaign_actions(3)).to eq(JSON.parse(body.to_json))
+        expect(client.get_campaign_actions("3", {})).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends start, limit and sort as a query string and returns next" do
+        body = { actions: [action_body[:action]], next: "MTA=" }
+
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/actions'))
+          .with(headers: get_request_headers, query: { start: "MTA=", limit: "1", sort: "desc" })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        page = client.get_campaign_actions(3, start: "MTA=", limit: 1, sort: "desc", metric: "sent")
+
+        expect(stub).to have_been_requested
+        expect(page["next"]).to eq("MTA=")
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_campaign_actions("abc")
+        }.to raise_error(ArgumentError, "campaign_id must be a whole number")
+
+        expect {
+          client.get_campaign_actions(3, "limit=1")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+
+    describe "#get_campaign_action" do
+      it "sends a GET request to the action path" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/actions/7'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        expect(client.get_campaign_action(3, 7)).to eq(JSON.parse(action_body.to_json))
+        expect(client.get_campaign_action("3", "7")).to eq(JSON.parse(action_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when an id is not a whole number" do
+        expect {
+          client.get_campaign_action("abc", 7)
+        }.to raise_error(ArgumentError, "campaign_id must be a whole number")
+
+        [nil, "", "7/../1", 1.5, -7].each do |action_id|
+          expect {
+            client.get_campaign_action(3, action_id)
+          }.to raise_error(ArgumentError, "action_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/campaigns/3/actions/7'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_campaign_action(3, 7) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_campaign_action_language" do
+      it "sends a GET request to the language path" do
+        stub_request(:get, api_uri('/v1/campaigns/3/actions/7/language/fr'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        expect(client.get_campaign_action_language(3, 7, "fr")).to eq(JSON.parse(action_body.to_json))
+      end
+
+      it "escapes the language" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/actions/7/language/x%2F..%3Fa%20b'))
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        client.get_campaign_action_language(3, 7, "x/..?a b")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "asks for the default language when the language is empty" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/actions/7/language/'))
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        client.get_campaign_action_language(3, 7, "")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_campaign_action_language("abc", 7, "fr")
+        }.to raise_error(ArgumentError, "campaign_id must be a whole number")
+
+        expect {
+          client.get_campaign_action_language(3, "abc", "fr")
+        }.to raise_error(ArgumentError, "action_id must be a whole number")
+
+        [nil, :fr, 1].each do |language|
+          expect {
+            client.get_campaign_action_language(3, 7, language)
+          }.to raise_error(ArgumentError, "language must be a string")
+        end
+      end
+    end
+
+    describe "#get_campaign_action_metrics" do
+      it "sends a GET request to the action metrics path with no query string" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/actions/7/metrics'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        expect(client.get_campaign_action_metrics(3, 7)).to eq(JSON.parse(metrics_body.to_json))
+
+        expect(stub).to have_been_requested
+      end
+
+      it "sends version, start, end, res and tz as a query string" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/actions/7/metrics'))
+          .with(query: {
+            version: "2", start: "1735718400", end: "1735804800", res: "hours", tz: "America/New_York",
+          })
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        client.get_campaign_action_metrics(
+          3, 7,
+          version: "2", start: 1735718400, end: 1735804800, res: "hours", tz: "America/New_York",
+          type: "email", period: "days", steps: 7, unique: true,
+        )
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_campaign_action_metrics(3, "abc")
+        }.to raise_error(ArgumentError, "action_id must be a whole number")
+
+        expect {
+          client.get_campaign_action_metrics(3, 7, "version=2")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+
+    describe "#get_campaign_action_metrics_links" do
+      it "sends a GET request to the action link metrics path" do
+        stub_request(:get, api_uri('/v1/campaigns/3/actions/7/metrics/links'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        expect(client.get_campaign_action_metrics_links(3, 7)).to eq(JSON.parse(links_body.to_json))
+      end
+
+      it "sends period, steps and unique as a query string" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/actions/7/metrics/links'))
+          .with(query: { period: "days", steps: "7", unique: "true" })
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        client.get_campaign_action_metrics_links(3, 7, period: "days", steps: 7, type: "email", unique: true)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the campaign id is not a whole number" do
+        expect {
+          client.get_campaign_action_metrics_links("abc", 7)
+        }.to raise_error(ArgumentError, "campaign_id must be a whole number")
+      end
+    end
+
+    describe "#get_campaign_metrics" do
+      it "sends a GET request to the metrics path" do
+        stub_request(:get, api_uri('/v1/campaigns/3/metrics'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        expect(client.get_campaign_metrics(3)).to eq(JSON.parse(metrics_body.to_json))
+      end
+
+      it "sends version, start, end, res, tz and type as a query string" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/metrics'))
+          .with(query: {
+            version: "2", start: "1735718400", end: "1735804800", res: "days", tz: "Europe/Paris", type: "push",
+          })
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        client.get_campaign_metrics(
+          3,
+          version: 2, start: 1735718400, end: 1735804800, res: "days", tz: "Europe/Paris", type: "push",
+          period: "months", steps: 3, unique: true,
+        )
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the campaign id is not a whole number" do
+        expect {
+          client.get_campaign_metrics("abc")
+        }.to raise_error(ArgumentError, "campaign_id must be a whole number")
+      end
+    end
+
+    describe "#get_campaign_metrics_links" do
+      it "sends a GET request to the link metrics path" do
+        stub_request(:get, api_uri('/v1/campaigns/3/metrics/links'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        expect(client.get_campaign_metrics_links(3)).to eq(JSON.parse(links_body.to_json))
+      end
+
+      it "sends period, steps and unique as a query string" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/metrics/links'))
+          .with(query: { period: "weeks", steps: "4", unique: "false" })
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        client.get_campaign_metrics_links(3, period: "weeks", steps: 4, unique: false, type: "email")
+
+        expect(stub).to have_been_requested
+      end
+    end
+
+    describe "#get_campaign_journey_metrics" do
+      let(:window) { { start: 1735718400, end: 1736323200, resolution: "days" } }
+      let(:journey_body) { { journey_metric: { started: [3, 1], messaged: [2, 1], converted: [1, 0] } } }
+
+      it "sends a GET request with start, end and resolution as a query string" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/journey_metrics'))
+          .with(headers: get_request_headers, query: { start: "1735718400", end: "1736323200", resolution: "days" })
+          .to_return(status: 200, body: journey_body.to_json, headers: {})
+
+        expect(client.get_campaign_journey_metrics(3, window)).to eq(JSON.parse(journey_body.to_json))
+        expect(client.get_campaign_journey_metrics("3", window.merge(start: "1735718400", res: "x"))).to(
+          eq(JSON.parse(journey_body.to_json))
+        )
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when start, end or resolution is missing or invalid" do
+        [nil, "", "abc", 1.5, -1].each do |value|
+          expect {
+            client.get_campaign_journey_metrics(3, window.merge(start: value))
+          }.to raise_error(ArgumentError, "start must be a whole number")
+
+          expect {
+            client.get_campaign_journey_metrics(3, window.merge(end: value))
+          }.to raise_error(ArgumentError, "end must be a whole number")
+        end
+
+        [nil, "", "  ", :days].each do |resolution|
+          expect {
+            client.get_campaign_journey_metrics(3, window.merge(resolution: resolution))
+          }.to raise_error(ArgumentError, "resolution must be a non-empty string")
+        end
+
+        expect {
+          client.get_campaign_journey_metrics(3, window.except(:end))
+        }.to raise_error(ArgumentError, "end must be a whole number")
+      end
+
+      it "raises an error when an argument is not the right kind" do
+        expect {
+          client.get_campaign_journey_metrics("abc", window)
+        }.to raise_error(ArgumentError, "campaign_id must be a whole number")
+
+        expect {
+          client.get_campaign_journey_metrics(3, nil)
+        }.to raise_error(ArgumentError, "options must be a hash")
+
+        expect {
+          client.get_campaign_journey_metrics(3, "start=1&end=2&resolution=days")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        stub_request(:get, api_uri('/v1/campaigns/3/journey_metrics'))
+          .with(query: hash_including({}))
+          .to_return(status: 400, body: { errors: [{ detail: "invalid resolution value" }] }.to_json, headers: {})
+
+        expect { client.get_campaign_journey_metrics(3, window.merge(resolution: "minutes")) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("invalid resolution value")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#get_campaign_messages" do
+      let(:messages_body) { { messages: [{ id: "abc", type: "email", campaign_id: 3 }], next: "def" } }
+
+      it "sends a GET request to the messages path" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/messages'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: messages_body.to_json, headers: {})
+
+        expect(client.get_campaign_messages(3)).to eq(JSON.parse(messages_body.to_json))
+        expect(client.get_campaign_messages("3", {})).to eq(JSON.parse(messages_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends the filters it knows as a query string" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/messages'))
+          .with(query: {
+            start: "abc", limit: "10", type: "email", metric: "delivered", drafts: "true",
+            start_ts: "1700000000", end_ts: "1700086400", get_tracked_responses: "true",
+          })
+          .to_return(status: 200, body: messages_body.to_json, headers: {})
+
+        client.get_campaign_messages(
+          3,
+          start: "abc", limit: 10, type: "email", metric: "delivered", drafts: true, state: "sent",
+          start_ts: 1700000000, end_ts: 1700086400, get_tracked_responses: true,
+          campaign_id: 4, action_id: 7,
+        )
+
+        expect(stub).to have_been_requested
+      end
+
+      it "sends drafts and get_tracked_responses false as false, and leaves out nil options" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/messages?drafts=false&get_tracked_responses=false'))
+          .to_return(status: 200, body: messages_body.to_json, headers: {})
+
+        client.get_campaign_messages(3, drafts: false, get_tracked_responses: false, start: nil)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_campaign_messages("abc")
+        }.to raise_error(ArgumentError, "campaign_id must be a whole number")
+
+        expect {
+          client.get_campaign_messages(3, "limit=10")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+  end
 end

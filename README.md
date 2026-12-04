@@ -946,6 +946,48 @@ end
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_reporting_webhooks`.
 
+### Read campaigns
+
+You can look up your campaigns (automations), their actions, messages and metrics using the `APIClient`. Ids are the numeric ids of the campaign and of its actions, as an Integer or a String of digits. A `language` is a code like `"fr"`; an empty string means the default language.
+
+* `list_campaigns`: every campaign in the workspace.
+* `get_campaign(campaign_id)`: one campaign.
+* `get_campaign_actions(campaign_id, options = {})`: the campaign's actions, the tiles of its workflow, 10 at a time. `options` takes `:start` (the `next` cursor from the previous page), `:limit` and `:sort` (`"desc"` for the newest first).
+* `get_campaign_action(campaign_id, action_id)`: one action.
+* `get_campaign_action_language(campaign_id, action_id, language)`: an action's translation in one language.
+* `get_campaign_messages(campaign_id, options = {})`: the messages the campaign sent, newest first, 50 at a time. Without `:start_ts` and `:end_ts` it covers the last 6 months. `options` takes `:start` (the `next` cursor from the previous page), `:limit` (up to 1000), `:type` (a channel, like `"email"`), `:metric`, `:drafts` (`true` lists drafts instead of sent messages), `:start_ts`, `:end_ts` and `:get_tracked_responses`.
+* `get_campaign_metrics(campaign_id, options = {})`: delivery metrics over time. Send `version: "2"` with `:start` and `:end` (Unix seconds) and `:res` (`"hours"`, `"days"`, `"weeks"` or `"months"`) to set the window, and `:tz`, like `"America/New_York"`, for its time zone (UTC by default). `:type` limits it to one channel.
+* `get_campaign_action_metrics(campaign_id, action_id, options = {})`: the same for one action, without `:type`: the channel comes from the action.
+* `get_campaign_metrics_links(campaign_id, options = {})` and `get_campaign_action_metrics_links(campaign_id, action_id, options = {})`: link clicks over time, for the campaign or one action. `options` takes `:period` (`"hours"`, `"days"`, `"weeks"` or `"months"`), `:steps` and `:unique`, `true` to count each person's clicks once.
+* `get_campaign_journey_metrics(campaign_id, options)`: for the journeys that started in each step of a window, how many were messaged, converted, finished and so on. `options` needs `:start` and `:end` (Unix seconds) and `:resolution` (`"hours"`, `"days"`, `"weeks"` or `"months"`); without them the call raises an `ArgumentError`.
+
+Each call returns the parsed response, and other `options` keys are not sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  campaign = client.list_campaigns["campaigns"].first
+  puts campaign["id"], campaign["name"]
+
+  week_ago = Time.now.to_i - 7 * 86_400
+  metrics = client.get_campaign_metrics(campaign["id"], version: "2", start: week_ago, end: Time.now.to_i, res: "days")
+  puts metrics["metric"]["series"]
+
+  journeys = client.get_campaign_journey_metrics(campaign["id"], start: week_ago, end: Time.now.to_i, resolution: "days")
+  puts journeys["journey_metric"]["started"]
+
+  page = client.get_campaign_messages(campaign["id"], limit: 10, type: "email")
+  puts page["messages"].length, page["next"]
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_campaigns`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:
