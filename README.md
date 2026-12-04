@@ -1005,6 +1005,45 @@ To change an action, `update_campaign_action(campaign_id, action_id, data)` and 
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_campaigns`.
 
+### Read one-time sends (newsletters)
+
+You can look up your one-time sends (called newsletters in the API), their content variants, messages and metrics using the `APIClient`. Ids are the numeric ids of the newsletter and of its content variants, as an Integer or a String of digits. A newsletter has one content variant per language, and one per message of an A/B test. A `language` is a code like `"fr"`; an empty string means the default language.
+
+* `list_newsletters(options = {})`: the newsletters in the workspace. `options` takes `:start` (the `next` cursor from the previous page), `:limit` (up to 100) and `:sort` (`"asc"` for chronological order, `"desc"` for the newest first). Stop when `next` is empty or `newsletters` is empty: a `:start` of `""` with a `:limit` returns the first page again, so following `next` loops forever.
+* `get_newsletter(newsletter_id)`: one newsletter.
+* `get_newsletter_contents(newsletter_id)`: the newsletter's content variants.
+* `get_newsletter_content(newsletter_id, content_id)`: one content variant.
+* `get_newsletter_language(newsletter_id, language)`: the variant in one language. The API answers 400 when there is no variant in that language.
+* `get_newsletter_messages(newsletter_id, options = {})`: the messages the newsletter sent. Without `:start_ts` and `:end_ts` it returns every message of the newsletter. `options` takes `:start` (the `next` cursor from the previous page), `:limit`, `:metric`, `:start_ts`, `:end_ts` and `:get_tracked_responses`.
+* `get_newsletter_metrics(newsletter_id, options = {})`: delivery metrics over time, oldest first. `options` takes `:period` (`"hours"`, `"days"`, `"weeks"` or `"months"`) and `:steps`.
+* `get_newsletter_metrics_links(newsletter_id, options = {})`: link clicks over time. `options` takes `:period`, `:steps` and `:unique`, `true` to count each person's clicks once.
+* `get_newsletter_content_metrics(newsletter_id, content_id, options = {})` and `get_newsletter_content_metrics_links(newsletter_id, content_id, options = {})`: delivery metrics and link clicks for one content variant. Both take `:period` and `:steps`.
+
+Each call returns the parsed response, and other `options` keys are not sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  newsletter = client.list_newsletters(limit: 10, sort: "desc")["newsletters"].first
+  puts newsletter["id"], newsletter["name"]
+
+  client.get_newsletter_contents(newsletter["id"])["contents"].each do |content|
+    metrics = client.get_newsletter_content_metrics(newsletter["id"], content["id"], period: "days", steps: 7)
+    puts content["name"], metrics["metric"]["series"]
+  end
+
+  page = client.get_newsletter_messages(newsletter["id"], limit: 10, metric: "delivered")
+  puts page["messages"].length, page["next"]
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_newsletters`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:

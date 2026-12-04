@@ -4594,4 +4594,416 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "newsletters" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:newsletter_body) do
+      {
+        newsletter: {
+          id: 5,
+          deduplicate_id: "5:1520467200",
+          name: "Weekly update",
+          type: "email",
+          content_ids: [11, 12],
+          send_state: "sent",
+          sent_at: 1520467200,
+          scheduled_at: nil,
+          created: 1520467200,
+          updated: 1520467200,
+          tags: [],
+        },
+      }
+    end
+
+    let(:content_body) do
+      {
+        content: {
+          id: 11,
+          newsletter_id: 5,
+          name: "Variant A",
+          type: "email",
+          language: "",
+          subject: "This week",
+          body: "<p>Hi</p>",
+        },
+      }
+    end
+
+    let(:metrics_body) { { metric: { series: { sent: [1, 2], delivered: [1, 2] } } } }
+    let(:links_body) { { links: [{ link: { id: 1, href: "https://example.com" }, metric: { series: { clicked: [1] } } }] } }
+
+    describe "#list_newsletters" do
+      it "sends a GET request to the newsletters path with no query string" do
+        body = { newsletters: [newsletter_body[:newsletter]], next: "NQ==" }
+
+        stub = stub_request(:get, api_uri('/v1/newsletters'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_newsletters).to eq(JSON.parse(body.to_json))
+        expect(client.list_newsletters({})).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/newsletters'))
+          .to_return(status: 200, body: { newsletters: [] }.to_json, headers: {})
+
+        client.list_newsletters
+
+        expect(
+          a_request(:get, api_uri('/v1/newsletters')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "sends start, limit and sort as a query string, drops other keys and nil values" do
+        stub = stub_request(:get, api_uri('/v1/newsletters'))
+          .with(headers: get_request_headers, query: { start: "NQ==", limit: "2", sort: "desc" })
+          .to_return(status: 200, body: { newsletters: [], next: "" }.to_json, headers: {})
+
+        client.list_newsletters(start: "NQ==", limit: 2, sort: "desc", type: "email", metric: "sent")
+        client.list_newsletters(start: "NQ==", limit: 2, sort: "desc", state: nil)
+
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when options is not a hash" do
+        expect {
+          client.list_newsletters("limit=2")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles other failures (5xx)" do
+        stub_request(:get, api_uri('/v1/newsletters'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_newsletters }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#get_newsletter" do
+      it "sends a GET request to the newsletter path" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        expect(client.get_newsletter(5)).to eq(JSON.parse(newsletter_body.to_json))
+        expect(client.get_newsletter("5")).to eq(JSON.parse(newsletter_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the newsletter id is not a whole number" do
+        [nil, "", "abc", "5/../1", "1.5", 1.5, -5, "5\n"].each do |newsletter_id|
+          expect {
+            client.get_newsletter(newsletter_id)
+          }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/newsletters/5'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_newsletter(5) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_newsletter_contents" do
+      it "sends a GET request to the contents path" do
+        body = { contents: [content_body[:content]] }
+
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/contents'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_newsletter_contents(5)).to eq(JSON.parse(body.to_json))
+        expect(client.get_newsletter_contents("5")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the newsletter id is not a whole number" do
+        expect {
+          client.get_newsletter_contents("abc")
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+      end
+    end
+
+    describe "#get_newsletter_content" do
+      it "sends a GET request to the content path" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/contents/11'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        expect(client.get_newsletter_content(5, 11)).to eq(JSON.parse(content_body.to_json))
+        expect(client.get_newsletter_content("5", "11")).to eq(JSON.parse(content_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when an id is not a whole number" do
+        expect {
+          client.get_newsletter_content("abc", 11)
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+
+        [nil, "", "11/../1", 1.5, -11].each do |content_id|
+          expect {
+            client.get_newsletter_content(5, content_id)
+          }.to raise_error(ArgumentError, "content_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/newsletters/5/contents/11'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_newsletter_content(5, 11) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_newsletter_language" do
+      it "sends a GET request to the language path" do
+        stub_request(:get, api_uri('/v1/newsletters/5/language/fr'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        expect(client.get_newsletter_language(5, "fr")).to eq(JSON.parse(content_body.to_json))
+      end
+
+      it "escapes the language" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/language/x%2F..%3Fa%20b'))
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        client.get_newsletter_language(5, "x/..?a b")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "asks for the default language when the language is empty" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/language/'))
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        client.get_newsletter_language(5, "")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_newsletter_language("abc", "fr")
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+
+        [nil, :fr, 1].each do |language|
+          expect {
+            client.get_newsletter_language(5, language)
+          }.to raise_error(ArgumentError, "language must be a string")
+        end
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        err_json = { errors: [{ detail: "newsletter 5 does not have de language variant", status: "400" }] }.to_json
+
+        stub_request(:get, api_uri('/v1/newsletters/5/language/de'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.get_newsletter_language(5, "de") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("newsletter 5 does not have de language variant")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#get_newsletter_metrics" do
+      it "sends a GET request to the metrics path with no query string" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/metrics'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        expect(client.get_newsletter_metrics(5)).to eq(JSON.parse(metrics_body.to_json))
+
+        expect(stub).to have_been_requested
+      end
+
+      it "sends period and steps as a query string" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/metrics'))
+          .with(query: { period: "days", steps: "7" })
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        client.get_newsletter_metrics(5, period: "days", steps: 7, type: "email", unique: true)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_newsletter_metrics("abc")
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+
+        expect {
+          client.get_newsletter_metrics(5, "period=days")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+
+    describe "#get_newsletter_metrics_links" do
+      it "sends a GET request to the link metrics path" do
+        stub_request(:get, api_uri('/v1/newsletters/5/metrics/links'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        expect(client.get_newsletter_metrics_links(5)).to eq(JSON.parse(links_body.to_json))
+      end
+
+      it "sends period, steps and unique as a query string" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/metrics/links'))
+          .with(query: { period: "weeks", steps: "4", unique: "false" })
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        client.get_newsletter_metrics_links(5, period: "weeks", steps: 4, unique: false, type: "email")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the newsletter id is not a whole number" do
+        expect {
+          client.get_newsletter_metrics_links("abc")
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+      end
+    end
+
+    describe "#get_newsletter_content_metrics" do
+      it "sends a GET request to the content metrics path" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/contents/11/metrics'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        expect(client.get_newsletter_content_metrics(5, 11)).to eq(JSON.parse(metrics_body.to_json))
+        expect(client.get_newsletter_content_metrics("5", "11", {})).to eq(JSON.parse(metrics_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends period and steps as a query string" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/contents/11/metrics'))
+          .with(query: { period: "hours", steps: "12" })
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        client.get_newsletter_content_metrics(5, 11, period: "hours", steps: 12, type: "push")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_newsletter_content_metrics("abc", 11)
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+
+        expect {
+          client.get_newsletter_content_metrics(5, "abc")
+        }.to raise_error(ArgumentError, "content_id must be a whole number")
+
+        expect {
+          client.get_newsletter_content_metrics(5, 11, "period=days")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+
+    describe "#get_newsletter_content_metrics_links" do
+      it "sends a GET request to the content link metrics path" do
+        stub_request(:get, api_uri('/v1/newsletters/5/contents/11/metrics/links'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        expect(client.get_newsletter_content_metrics_links(5, 11)).to eq(JSON.parse(links_body.to_json))
+      end
+
+      it "sends period and steps as a query string" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/contents/11/metrics/links'))
+          .with(query: { period: "months", steps: "3" })
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        client.get_newsletter_content_metrics_links(5, 11, period: "months", steps: 3, type: "email", unique: true)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an id is not a whole number" do
+        expect {
+          client.get_newsletter_content_metrics_links("abc", 11)
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+
+        expect {
+          client.get_newsletter_content_metrics_links(5, nil)
+        }.to raise_error(ArgumentError, "content_id must be a whole number")
+      end
+    end
+
+    describe "#get_newsletter_messages" do
+      let(:messages_body) { { messages: [{ id: "abc", type: "email", newsletter_id: 5 }], next: "def" } }
+
+      it "sends a GET request to the messages path" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/messages'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: messages_body.to_json, headers: {})
+
+        expect(client.get_newsletter_messages(5)).to eq(JSON.parse(messages_body.to_json))
+        expect(client.get_newsletter_messages("5", {})).to eq(JSON.parse(messages_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends the filters it knows as a query string" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/messages'))
+          .with(query: {
+            start: "abc", limit: "10", metric: "delivered",
+            start_ts: "1700000000", end_ts: "1700086400", get_tracked_responses: "true",
+          })
+          .to_return(status: 200, body: messages_body.to_json, headers: {})
+
+        client.get_newsletter_messages(
+          5,
+          start: "abc", limit: 10, metric: "delivered", type: "email", drafts: true, state: "sent",
+          start_ts: 1700000000, end_ts: 1700086400, get_tracked_responses: true, newsletter_id: 6,
+        )
+
+        expect(stub).to have_been_requested
+      end
+
+      it "sends get_tracked_responses false as false, and leaves out nil options" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/messages?get_tracked_responses=false'))
+          .to_return(status: 200, body: messages_body.to_json, headers: {})
+
+        client.get_newsletter_messages(5, get_tracked_responses: false, start: nil)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_newsletter_messages("abc")
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+
+        expect {
+          client.get_newsletter_messages(5, "limit=10")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+  end
 end
