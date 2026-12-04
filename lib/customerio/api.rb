@@ -868,6 +868,156 @@ module Customerio
       deliver(reporting_webhooks_path(webhook_id), nil, :delete)
     end
 
+    # Lists the campaigns (automations) in the workspace. Returns the parsed
+    # response, `{ "campaigns" => [...] }`.
+    def list_campaigns
+      deliver(campaigns_path, nil, :get)
+    end
+
+    # Gets a campaign by its numeric id. Returns the parsed response,
+    # `{ "campaign" => {...} }`.
+    def get_campaign(campaign_id)
+      validate_whole_number!(campaign_id, "campaign_id")
+
+      deliver(campaigns_path(campaign_id), nil, :get)
+    end
+
+    # Lists a campaign's actions, the tiles of its workflow, 10 at a time.
+    #
+    # options pages the list; the key is optional:
+    #   :start - the `next` cursor from the previous page
+    #
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "actions" => [...], "next" => "..." }`.
+    def get_campaign_actions(campaign_id, options = {})
+      validate_whole_number!(campaign_id, "campaign_id")
+
+      deliver(with_query(campaigns_path(campaign_id, "actions"), options, %i[start]), nil, :get)
+    end
+
+    # Gets one action of a campaign by the action's numeric id. Returns the
+    # parsed response, `{ "action" => {...} }`.
+    def get_campaign_action(campaign_id, action_id)
+      validate_whole_number!(campaign_id, "campaign_id")
+      validate_whole_number!(action_id, "action_id")
+
+      deliver(campaigns_path(campaign_id, "actions", action_id), nil, :get)
+    end
+
+    # Gets the translation of a campaign action in one language, such as
+    # "fr". An empty string gets the default language. Returns the parsed
+    # response, `{ "action" => {...} }`.
+    def get_campaign_action_language(campaign_id, action_id, language)
+      validate_whole_number!(campaign_id, "campaign_id")
+      validate_whole_number!(action_id, "action_id")
+      validate_language!(language)
+
+      deliver(campaigns_path(campaign_id, "actions", action_id, "language", escape(language)), nil, :get)
+    end
+
+    # Gets the metrics of a campaign action over time. For a message with
+    # translations, pass its multi_language_branch_action_id to get the
+    # total and a breakdown per language.
+    #
+    # options sets the window; each key is optional:
+    #   :version      - "2" to report on the window set by :start, :end and :res
+    #   :start, :end  - with version "2", the window (Unix seconds); required then
+    #   :res          - with version "2", the step: "hours", "days", "weeks" or
+    #                   "months"; required then
+    #   :tz           - with version "2", the time zone of the window, like
+    #                   "America/New_York"; UTC when not set
+    #
+    # Without :version the API reports on its default window, in Eastern time.
+    # The API takes the channel from the action itself. Other keys are not
+    # sent. Returns the parsed response, `{ "metric" => { "series" => {...} } }`.
+    def get_campaign_action_metrics(campaign_id, action_id, options = {})
+      validate_whole_number!(campaign_id, "campaign_id")
+      validate_whole_number!(action_id, "action_id")
+      path = campaigns_path(campaign_id, "actions", action_id, "metrics")
+
+      deliver(with_query(path, options, %i[version start end res tz]), nil, :get)
+    end
+
+    # Gets the link click metrics of a campaign action over time.
+    #
+    # options sets the window; each key is optional:
+    #   :period - "hours", "days", "weeks" or "months"
+    #   :steps  - how many periods to return
+    #   :unique - true to count each person's clicks once
+    #
+    # Other keys are not sent. Returns the parsed response, `{ "links" => [...] }`.
+    def get_campaign_action_metrics_links(campaign_id, action_id, options = {})
+      validate_whole_number!(campaign_id, "campaign_id")
+      validate_whole_number!(action_id, "action_id")
+      path = campaigns_path(campaign_id, "actions", action_id, "metrics", "links")
+
+      deliver(with_query(path, options, %i[period steps unique]), nil, :get)
+    end
+
+    # Gets the metrics of a campaign over time. options takes :version,
+    # :start, :end, :res and :tz, like #get_campaign_action_metrics, and
+    # :type, only this channel, like "email" or "push". Other keys are not
+    # sent. Returns the parsed response, `{ "metric" => { "series" => {...} } }`.
+    def get_campaign_metrics(campaign_id, options = {})
+      validate_whole_number!(campaign_id, "campaign_id")
+      query = %i[version start end res tz type]
+
+      deliver(with_query(campaigns_path(campaign_id, "metrics"), options, query), nil, :get)
+    end
+
+    # Gets the link click metrics of a campaign over time. options takes
+    # :period, :steps and :unique, like #get_campaign_action_metrics_links.
+    # Other keys are not sent. Returns the parsed response, `{ "links" => [...] }`.
+    def get_campaign_metrics_links(campaign_id, options = {})
+      validate_whole_number!(campaign_id, "campaign_id")
+      path = campaigns_path(campaign_id, "metrics", "links")
+
+      deliver(with_query(path, options, %i[period steps unique]), nil, :get)
+    end
+
+    # Gets a campaign's journey metrics: for the journeys that started in each
+    # step of the window, how many were messaged, converted, finished and so on.
+    #
+    # options sets the window; every key is required:
+    #   :start, :end  - the window (Unix seconds)
+    #   :resolution   - the step: "hours", "days", "weeks" or "months"
+    #
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "journey_metric" => { "started" => [...], ... } }`.
+    def get_campaign_journey_metrics(campaign_id, options)
+      validate_whole_number!(campaign_id, "campaign_id")
+      validate_hash!(options, "options")
+      validate_whole_number!(options[:start], "start")
+      validate_whole_number!(options[:end], "end")
+      validate_non_empty_string!(options[:resolution], "resolution")
+      path = campaigns_path(campaign_id, "journey_metrics")
+
+      deliver(with_query(path, options, %i[start end resolution]), nil, :get)
+    end
+
+    # Lists the messages a campaign sent, newest first. Without :start_ts and
+    # :end_ts the API returns the last 6 months; it returns 50 at a time
+    # unless you set :limit.
+    #
+    # options filters and pages the list; each key is optional:
+    #   :start                 - the `next` cursor from the previous page
+    #   :limit                 - the most messages to return, up to 1000
+    #   :type                  - only this channel, like "email" or "push"
+    #   :metric                - only messages with this metric, like "delivered"
+    #   :drafts                - true to list drafts (messages not sent yet)
+    #                            instead of sent messages
+    #   :start_ts, :end_ts     - only messages created in this window (Unix seconds)
+    #   :get_tracked_responses - true to include in-app survey responses
+    #
+    # Other keys are not sent, nor are nil values. Returns the parsed
+    # response, `{ "messages" => [...], "next" => "..." }`.
+    def get_campaign_messages(campaign_id, options = {})
+      validate_whole_number!(campaign_id, "campaign_id")
+      query = %i[start limit type metric drafts start_ts end_ts get_tracked_responses]
+
+      deliver(with_query(campaigns_path(campaign_id, "messages"), options, query), nil, :get)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -1037,6 +1187,10 @@ module Customerio
 
     def reporting_webhooks_path(*segments)
       ["/v1/reporting_webhooks", *segments].join("/")
+    end
+
+    def campaigns_path(*segments)
+      ["/v1/campaigns", *segments].join("/")
     end
   end
 end
