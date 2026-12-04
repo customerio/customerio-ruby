@@ -666,6 +666,33 @@ client.update_customer_optouts("5", [{ from: "+15551234567", optout: true, chann
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.get_customer_attributes("5")`.
 
+### Look up segments
+
+You can list your segments and read one segment's details and size using the `APIClient`. A `segment_id` is the segment's numeric id, as an Integer or a String of digits.
+
+* `list_segments`: every segment in the workspace.
+* `get_segment(segment_id)`: one segment, like its name, type and state.
+* `get_segment_customer_count(segment_id)`: how many people are in the segment.
+
+Each call returns the parsed response.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  segment = client.list_segments["segments"].first
+  puts segment["id"], segment["name"]
+
+  puts client.get_segment_customer_count(segment["id"])["count"]
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_segments`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:

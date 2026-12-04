@@ -485,6 +485,28 @@ module Customerio
       deliver(customers_path(escape(customer_id), "optouts"), { optouts: optouts }, :put)
     end
 
+    # Lists the segments in the workspace, without their members. Returns the
+    # parsed response, `{ "segments" => [...] }`.
+    def list_segments
+      deliver(segments_path, nil, :get)
+    end
+
+    # Gets a segment by its numeric id. Returns the parsed response,
+    # `{ "segment" => {...} }`.
+    def get_segment(segment_id)
+      validate_whole_number!(segment_id, "segment_id")
+
+      deliver(segments_path(segment_id), nil, :get)
+    end
+
+    # Counts the people in a segment. Returns the parsed response,
+    # `{ "segment_id" => ..., "count" => ... }`.
+    def get_segment_customer_count(segment_id)
+      validate_whole_number!(segment_id, "segment_id")
+
+      deliver(segments_path(segment_id, "customer_count"), nil, :get)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -602,6 +624,10 @@ module Customerio
 
     def customers_path(*segments)
       ["/v1/customers", *segments].join("/")
+    end
+
+    def segments_path(*segments)
+      ["/v1/segments", *segments].join("/")
     end
   end
 end

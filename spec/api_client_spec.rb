@@ -2170,4 +2170,142 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "segments" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:segment_body) do
+      {
+        segment: {
+          id: 4,
+          deduplicate_id: "4:1520467200",
+          name: "Pro plan",
+          description: "People on the pro plan",
+          state: "finished",
+          progress: nil,
+          type: "dynamic",
+          tags: [],
+          created_at: 1520467200,
+          updated_at: 1520467200,
+        },
+      }
+    end
+
+    describe "#list_segments" do
+      it "sends a GET request to the segments path" do
+        body = { segments: [segment_body[:segment]] }
+
+        stub_request(:get, api_uri('/v1/segments'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_segments).to eq(JSON.parse(body.to_json))
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/segments'))
+          .to_return(status: 200, body: { segments: [] }.to_json, headers: {})
+
+        client.list_segments
+
+        expect(
+          a_request(:get, api_uri('/v1/segments')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "handles other failures (5xx)" do
+        stub_request(:get, api_uri('/v1/segments'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_segments }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#get_segment" do
+      it "sends a GET request to the segment path" do
+        stub = stub_request(:get, api_uri('/v1/segments/4'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: segment_body.to_json, headers: {})
+
+        expect(client.get_segment(4)).to eq(JSON.parse(segment_body.to_json))
+        expect(client.get_segment("4")).to eq(JSON.parse(segment_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the segment id is not a whole number" do
+        [nil, "", "abc", "4/../1", "1.5", 1.5, -4, "4\n"].each do |segment_id|
+          expect {
+            client.get_segment(segment_id)
+          }.to raise_error(ArgumentError, "segment_id must be a whole number")
+        end
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        stub_request(:get, api_uri('/v1/segments/4'))
+          .to_return(status: 400, body: { meta: { error: "example error" } }.to_json, headers: {})
+
+        expect { client.get_segment(4) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("example error")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/segments/4'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_segment(4) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_segment_customer_count" do
+      it "sends a GET request to the customer count path" do
+        body = { segment_id: 4, count: 120 }
+
+        stub = stub_request(:get, api_uri('/v1/segments/4/customer_count'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_segment_customer_count(4)).to eq(JSON.parse(body.to_json))
+        expect(client.get_segment_customer_count("4")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the segment id is not a whole number" do
+        [nil, "", "abc", "4/../1", 1.5].each do |segment_id|
+          expect {
+            client.get_segment_customer_count(segment_id)
+          }.to raise_error(ArgumentError, "segment_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/segments/4/customer_count'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_segment_customer_count(4) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+  end
 end
