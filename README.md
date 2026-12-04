@@ -900,6 +900,52 @@ end
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_snippets`.
 
+### Manage reporting webhooks
+
+Reporting webhooks post message and subscription events, like `email_delivered` or `customer_unsubscribed`, to a URL of yours as they happen. You can list, get, create, update and delete them with the `APIClient`. A webhook is a Hash with these fields, sent as given:
+
+* `endpoint`: the URL to post events to, required when you create a webhook.
+* `events`: the event types to post. An enabled webhook needs at least one.
+* `name`: the webhook's name.
+* `disabled`: `true` to stop posting events.
+* `full_resolution`: `true` to post every open and click, `false` (the default) to post only unique ones.
+* `with_content`: `true` to add the message content to `sent` events.
+
+The calls:
+
+* `list_reporting_webhooks`: every reporting webhook in the workspace, as `{ "reporting_webhooks" => [...] }`; the list is `nil` when there are none.
+* `create_reporting_webhook(webhook)`: a new webhook. Unless `disabled` is `true`, it starts posting events as soon as it is created.
+* `get_reporting_webhook(webhook_id)`: one webhook, by its numeric `id`.
+* `update_reporting_webhook(webhook_id, updates)`: changes only the fields in `updates`; `events` replaces the whole list.
+* `delete_reporting_webhook(webhook_id)`: deletes a webhook and returns `nil`.
+
+`create_reporting_webhook`, `get_reporting_webhook` and `update_reporting_webhook` return the webhook itself, like `{ "id" => 4, "name" => "Deliveries", "endpoint" => "...", ... }`.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  webhook = client.create_reporting_webhook(
+    name: "Deliveries",
+    endpoint: "https://example.com/webhook",
+    events: ["email_delivered", "email_bounced"],
+  )
+
+  client.update_reporting_webhook(webhook["id"], disabled: true)
+  puts client.get_reporting_webhook(webhook["id"])["disabled"]
+
+  (client.list_reporting_webhooks["reporting_webhooks"] || []).each { |hook| puts hook["name"] }
+
+  client.delete_reporting_webhook(webhook["id"])
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_reporting_webhooks`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:

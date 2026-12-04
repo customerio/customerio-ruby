@@ -808,6 +808,66 @@ module Customerio
       deliver(snippets_path(escape(name)), nil, :delete)
     end
 
+    # Lists the reporting webhooks in the workspace: the URLs that Customer.io
+    # posts message and subscription events to as they happen. Each webhook
+    # has its numeric `id`, `name`, `endpoint`, `events` and settings.
+    # Returns the parsed response, `{ "reporting_webhooks" => [...] }`, where
+    # `reporting_webhooks` is nil when there are none.
+    def list_reporting_webhooks
+      deliver(reporting_webhooks_path, nil, :get)
+    end
+
+    # Creates a reporting webhook. webhook is a Hash, sent as given, like
+    # `{ name: "Deliveries", endpoint: "https://example.com/hook", events: ["email_delivered"] }`:
+    #   :endpoint        - the URL to post events to; a non-empty String, required
+    #   :events          - the event types to post, like "email_sent" or
+    #                      "customer_unsubscribed"; an enabled webhook needs at least one
+    #   :name            - the webhook's name
+    #   :disabled        - true to create the webhook without posting events
+    #   :full_resolution - true to post every open and click, false (the
+    #                      default) to post only unique ones
+    #   :with_content    - true to add the message content to `sent` events,
+    #                      and more detail to some subscription and consent events
+    #
+    # Unless :disabled is true, the webhook starts posting events to the
+    # endpoint as soon as it is created. Returns the parsed response: the new
+    # webhook, `{ "id" => ..., "name" => ..., "endpoint" => ..., ... }`.
+    def create_reporting_webhook(webhook)
+      validate_hash!(webhook, "webhook")
+      validate_non_empty_string!(webhook.fetch(:endpoint) { webhook["endpoint"] }, "endpoint")
+
+      deliver(reporting_webhooks_path, webhook)
+    end
+
+    # Gets a reporting webhook by its numeric id. Returns the parsed response:
+    # the webhook, `{ "id" => ..., "name" => ..., "endpoint" => ..., ... }`.
+    def get_reporting_webhook(webhook_id)
+      validate_whole_number!(webhook_id, "webhook_id")
+
+      deliver(reporting_webhooks_path(webhook_id), nil, :get)
+    end
+
+    # Updates a reporting webhook, by its numeric id. updates is a Hash of the
+    # fields to change, sent as given, like `{ disabled: true }` or
+    # `{ events: ["email_sent", "email_bounced"] }`; it takes the fields
+    # #create_reporting_webhook takes. Only those fields change, and :events
+    # replaces the whole list. Returns the parsed response: the updated
+    # webhook, `{ "id" => ..., "name" => ..., "endpoint" => ..., ... }`.
+    def update_reporting_webhook(webhook_id, updates)
+      validate_whole_number!(webhook_id, "webhook_id")
+      validate_hash!(updates, "updates")
+
+      deliver(reporting_webhooks_path(webhook_id), updates, :put)
+    end
+
+    # Deletes a reporting webhook by its numeric id, which stops its events.
+    # Returns nil, because the API answers 204 No Content.
+    def delete_reporting_webhook(webhook_id)
+      validate_whole_number!(webhook_id, "webhook_id")
+
+      deliver(reporting_webhooks_path(webhook_id), nil, :delete)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -973,6 +1033,10 @@ module Customerio
 
     def snippets_path(*segments)
       ["/v1/snippets", *segments].join("/")
+    end
+
+    def reporting_webhooks_path(*segments)
+      ["/v1/reporting_webhooks", *segments].join("/")
     end
   end
 end
