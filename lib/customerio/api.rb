@@ -320,6 +320,33 @@ module Customerio
       deliver(with_query(broadcast_path(broadcast_id, "triggers"), options, %i[start limit]), nil, :get)
     end
 
+    # Updates a broadcast action, by the action's numeric id. data is a Hash
+    # of the fields to change, like `{ subject: "...", body: "..." }`, or
+    # `{ sending_state: "draft" }` ("automatic", "draft" or "off"); only
+    # those fields change, and later triggers use the updated action. For a
+    # message with translations, :sending_state changes every language.
+    # Returns the parsed response, `{ "action" => {...} }`.
+    def update_broadcast_action(broadcast_id, action_id, data)
+      validate_whole_number!(broadcast_id, "broadcast_id")
+      validate_whole_number!(action_id, "action_id")
+      validate_hash!(data, "data")
+
+      deliver(broadcast_path(broadcast_id, "actions", action_id), data, :put)
+    end
+
+    # Updates the translation of a broadcast action in one language, such as
+    # "fr". An empty string updates the default language. data is a Hash of
+    # the fields to change, like #update_broadcast_action takes; only those
+    # fields change. Returns the parsed response, `{ "action" => {...} }`.
+    def update_broadcast_action_language(broadcast_id, action_id, language, data)
+      validate_whole_number!(broadcast_id, "broadcast_id")
+      validate_whole_number!(action_id, "action_id")
+      validate_language!(language)
+      validate_hash!(data, "data")
+
+      deliver(broadcast_path(broadcast_id, "actions", action_id, "language", escape(language)), data, :put)
+    end
+
     private
 
     def deliver(path, message, method = :post)

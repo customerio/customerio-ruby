@@ -582,9 +582,9 @@ You can target the broadcast audience in several ways. Only one audience option 
 
 If you omit the audience option, the broadcast uses its default audience configured in the UI.
 
-### Read broadcasts and their metrics
+### Read and update broadcasts
 
-You can look up your API-triggered broadcasts, their messages and their metrics using the `APIClient`. Ids are the numeric ids of the broadcast and of its actions, as an Integer or a String of digits. A `language` is a code like `"fr"`; an empty string means the default language.
+You can look up your API-triggered broadcasts, their messages and their metrics, and change their actions, using the `APIClient`. Ids are the numeric ids of the broadcast and of its actions, as an Integer or a String of digits. A `language` is a code like `"fr"`; an empty string means the default language.
 
 * `list_broadcasts`: every API-triggered broadcast in the workspace.
 * `get_broadcast(broadcast_id)`: one broadcast.
@@ -617,6 +617,8 @@ rescue Customerio::InvalidResponse => e
   puts e.code, e.message
 end
 ```
+
+To change an action, `update_broadcast_action(broadcast_id, action_id, data)` and `update_broadcast_action_language(broadcast_id, action_id, language, data)` take a Hash of the fields to change, like `{ subject: "This week", body: "..." }`, or `{ sending_state: "off" }` to stop sending it (`"automatic"`, `"draft"` or `"off"`). Only the fields you send change, and later triggers use the updated action. Each returns the parsed response, `{ "action" => {...} }`.
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_broadcasts`.
 
