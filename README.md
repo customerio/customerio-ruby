@@ -871,6 +871,35 @@ end
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_messages(limit: 10)`.
 
+### Manage snippets
+
+Snippets are pieces of reusable content, like a common footer for your emails. You can list, create, update and delete them with the `APIClient`. A snippet's `name` is unique in the workspace, and its `value` is plain text or Liquid; both are non-empty Strings, trimmed of leading and trailing whitespace by the API.
+
+* `list_snippets`: every snippet in the workspace, each with its `name`, `value` and `updated_at`.
+* `create_snippet(name, value)`: a new snippet. The API answers 422 when a snippet with that name already exists.
+* `update_snippet(name, value)`: creates or updates the snippet with that name.
+* `delete_snippet(name)`: deletes a snippet and returns `nil`. Only a snippet that is not in use can be deleted; the API answers 400 for one that is.
+
+`list_snippets` returns `{ "snippets" => [...] }`, and `create_snippet` and `update_snippet` return `{ "snippet" => {...} }`.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  client.list_snippets["snippets"].each { |snippet| puts snippet["name"] }
+
+  client.create_snippet("footer", "<p>Thanks for reading, {{ customer.first_name }}</p>")
+  client.update_snippet("footer", "<p>Thanks for reading</p>")
+  client.delete_snippet("footer")
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_snippets`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:
