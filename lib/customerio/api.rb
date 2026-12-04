@@ -882,20 +882,17 @@ module Customerio
       deliver(campaigns_path(campaign_id), nil, :get)
     end
 
-    # Lists a campaign's actions, the tiles of its workflow. The API returns
-    # 10 at a time unless you set :limit.
+    # Lists a campaign's actions, the tiles of its workflow, 10 at a time.
     #
-    # options pages the list; each key is optional:
+    # options pages the list; the key is optional:
     #   :start - the `next` cursor from the previous page
-    #   :limit - the most actions to return
-    #   :sort  - "desc" for the newest first; the default is oldest first
     #
     # Other keys are not sent. Returns the parsed response,
     # `{ "actions" => [...], "next" => "..." }`.
     def get_campaign_actions(campaign_id, options = {})
       validate_whole_number!(campaign_id, "campaign_id")
 
-      deliver(with_query(campaigns_path(campaign_id, "actions"), options, %i[start limit sort]), nil, :get)
+      deliver(with_query(campaigns_path(campaign_id, "actions"), options, %i[start]), nil, :get)
     end
 
     # Gets one action of a campaign by the action's numeric id. Returns the

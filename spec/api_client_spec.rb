@@ -3973,11 +3973,11 @@ describe Customerio::APIClient do
         expect(stub).to have_been_requested.twice
       end
 
-      it "sends start, limit and sort as a query string and returns next" do
+      it "sends start as a query string, drops other keys and returns next" do
         body = { actions: [action_body[:action]], next: "MTA=" }
 
         stub = stub_request(:get, api_uri('/v1/campaigns/3/actions'))
-          .with(headers: get_request_headers, query: { start: "MTA=", limit: "1", sort: "desc" })
+          .with(headers: get_request_headers, query: { start: "MTA=" })
           .to_return(status: 200, body: body.to_json, headers: {})
 
         page = client.get_campaign_actions(3, start: "MTA=", limit: 1, sort: "desc", metric: "sent")

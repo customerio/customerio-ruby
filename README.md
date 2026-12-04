@@ -952,7 +952,7 @@ You can look up your campaigns (automations), their actions, messages and metric
 
 * `list_campaigns`: every campaign in the workspace.
 * `get_campaign(campaign_id)`: one campaign.
-* `get_campaign_actions(campaign_id, options = {})`: the campaign's actions, the tiles of its workflow, 10 at a time. `options` takes `:start` (the `next` cursor from the previous page), `:limit` and `:sort` (`"desc"` for the newest first).
+* `get_campaign_actions(campaign_id, options = {})`: the campaign's actions, the tiles of its workflow, 10 at a time. `options` takes `:start`, the `next` cursor from the previous page.
 * `get_campaign_action(campaign_id, action_id)`: one action.
 * `get_campaign_action_language(campaign_id, action_id, language)`: an action's translation in one language.
 * `get_campaign_messages(campaign_id, options = {})`: the messages the campaign sent, newest first, 50 at a time. Without `:start_ts` and `:end_ts` it covers the last 6 months. `options` takes `:start` (the `next` cursor from the previous page), `:limit` (up to 1000), `:type` (a channel, like `"email"`), `:metric`, `:drafts` (`true` lists drafts instead of sent messages), `:start_ts`, `:end_ts` and `:get_tracked_responses`.
