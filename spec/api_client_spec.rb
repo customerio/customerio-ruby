@@ -2860,4 +2860,238 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "objects" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    describe "#list_object_types" do
+      it "sends a GET request to the object types path" do
+        body = {
+          types: [
+            {
+              id: "1", name: "Companies", singular_name: "Company", slug: "companies",
+              singular_slug: "company", enabled: true, icon: "building",
+            },
+          ],
+        }
+
+        stub = stub_request(:get, api_uri('/v1/object_types'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_object_types).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/object_types'))
+          .to_return(status: 200, body: { types: [] }.to_json, headers: {})
+
+        client.list_object_types
+        expect(
+          a_request(:get, api_uri('/v1/object_types')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "handles other failures (5xx)" do
+        stub_request(:get, api_uri('/v1/object_types'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_object_types }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#find_objects" do
+      let(:filter) { { and: [{ object_attribute: { field: "plan", operator: "eq", value: "pro", type_id: "1" } }] } }
+      let(:body) { { identifiers: [{ object_id: "acme", cio_object_id: "ob010101" }], ids: ["acme"], next: "MDox" } }
+
+      it "sends a POST request with the object type id as a string" do
+        stub = stub_request(:post, api_uri('/v1/objects'))
+          .with(headers: request_headers, body: json(object_type_id: "1", filter: filter))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.find_objects(1, filter)).to eq(JSON.parse(body.to_json))
+        expect(client.find_objects("1", filter)).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends start and limit as a query string" do
+        stub = stub_request(:post, api_uri('/v1/objects'))
+          .with(query: { start: "MDox", limit: "100" }, body: json(object_type_id: "2", filter: filter))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.find_objects(2, filter, start: "MDox", limit: 100, id_type: "cio_object_id")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the object type id is not a whole number" do
+        [nil, "", "abc", "1/../2", "1.5", 1.5, -1, "1\n"].each do |object_type_id|
+          expect {
+            client.find_objects(object_type_id, filter)
+          }.to raise_error(ArgumentError, "object_type_id must be a whole number")
+        end
+      end
+
+      it "raises an error when the filter is not a non-empty hash" do
+        [nil, {}, [{ object_attribute: { field: "plan" } }], "plan=pro"].each do |invalid|
+          expect {
+            client.find_objects(1, invalid)
+          }.to raise_error(ArgumentError, "filter must be a non-empty hash")
+        end
+
+        expect {
+          client.find_objects(1, filter, "limit=1")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        stub_request(:post, api_uri('/v1/objects'))
+          .to_return(status: 400, body: { meta: { error: "filter is required" } }.to_json, headers: {})
+
+        expect { client.find_objects(1, filter) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("filter is required")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#get_object_attributes" do
+      let(:body) do
+        {
+          object: {
+            object_type_id: "1",
+            identifiers: { object_id: "acme", cio_object_id: "ob010101" },
+            attributes: { name: "Acme" },
+            timestamps: { name: 1700000000 },
+          },
+        }
+      end
+
+      it "sends a GET request to the attributes path" do
+        stub = stub_request(:get, api_uri('/v1/objects/1/acme/attributes'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_object_attributes(1, "acme")).to eq(JSON.parse(body.to_json))
+        expect(client.get_object_attributes("1", "acme")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "escapes the object id and sends id_type" do
+        stub = stub_request(:get, api_uri('/v1/objects/1/acme%2Finc%3F%2B/attributes'))
+          .with(query: { id_type: "object_id" })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_object_attributes(1, "acme/inc?+", id_type: "object_id", limit: 1)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "accepts an integer object id and a cio_object_id" do
+        int_stub = stub_request(:get, api_uri('/v1/objects/1/42/attributes'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+        cio_stub = stub_request(:get, api_uri('/v1/objects/1/ob010101/attributes'))
+          .with(query: { id_type: "cio_object_id" })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_object_attributes(1, 42)
+        client.get_object_attributes(1, "ob010101", id_type: "cio_object_id")
+
+        expect(int_stub).to have_been_requested
+        expect(cio_stub).to have_been_requested
+      end
+
+      it "raises an error when an id is invalid" do
+        [nil, "", "abc", "1/../2", 1.5, -1].each do |object_type_id|
+          expect {
+            client.get_object_attributes(object_type_id, "acme")
+          }.to raise_error(ArgumentError, "object_type_id must be a whole number")
+        end
+
+        [nil, "", "  ", 1.5, :acme, ["acme"]].each do |object_id|
+          expect {
+            client.get_object_attributes(1, object_id)
+          }.to raise_error(ArgumentError, "object_id must be a non-empty string or an integer")
+        end
+
+        expect {
+          client.get_object_attributes(1, "acme", "id_type=object_id")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/objects/1/acme/attributes'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_object_attributes(1, "acme") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_object_relationships" do
+      let(:body) do
+        {
+          cio_relationships: [{ object_type_id: "0", identifiers: { id: "5", cio_id: "a3000001" } }],
+          next: "NTA=",
+        }
+      end
+
+      it "sends a GET request to the relationships path" do
+        stub = stub_request(:get, api_uri('/v1/objects/1/acme/relationships'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_object_relationships(1, "acme")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends id_type, start and limit as a query string" do
+        stub = stub_request(:get, api_uri('/v1/objects/1/ob010101/relationships'))
+          .with(query: { id_type: "cio_object_id", start: "NTA=", limit: "5" })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_object_relationships("1", "ob010101", id_type: "cio_object_id", start: "NTA=", limit: 5, sort: "desc")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an id is invalid" do
+        expect {
+          client.get_object_relationships("abc", "acme")
+        }.to raise_error(ArgumentError, "object_type_id must be a whole number")
+
+        expect {
+          client.get_object_relationships(1, " ")
+        }.to raise_error(ArgumentError, "object_id must be a non-empty string or an integer")
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        stub_request(:get, api_uri('/v1/objects/1/acme/relationships?id_type=email'))
+          .to_return(status: 400, body: { meta: { error: "invalid value for id_type parameter" } }.to_json, headers: {})
+
+        expect { client.get_object_relationships(1, "acme", id_type: "email") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("invalid value for id_type parameter")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+  end
 end

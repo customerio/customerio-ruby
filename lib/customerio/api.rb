@@ -635,6 +635,64 @@ module Customerio
       deliver(exports_path("deliveries"), options.slice(*fields).compact)
     end
 
+    # Lists the object types in the workspace, like "Companies" or "Accounts".
+    # Each type's `id` is the object_type_id the other object calls take.
+    # Deleted types are left out. Returns the parsed response,
+    # `{ "types" => [...] }`.
+    def list_object_types
+      deliver(object_types_path, nil, :get)
+    end
+
+    # Finds the objects of one type that match a filter, like
+    # `{ and: [{ object_attribute: { field: "plan", operator: "eq", value: "pro", type_id: "1" } }] }`.
+    # object_type_id is the type's numeric id, as an Integer or a String of
+    # digits, and is sent as a String, which is what the API reads. Each
+    # `object_attribute` condition needs a `type_id` that matches it. This only
+    # reads: nothing is created or changed. A type that doesn't exist returns
+    # empty lists. The API returns 50 objects at a time unless you set :limit.
+    #
+    # options pages the list; each key is optional:
+    #   :start - the `next` cursor from the previous page
+    #   :limit - the most objects to return, up to 1000
+    #
+    # An object can appear on more than one page. Other keys are not sent.
+    # Returns the parsed response,
+    # `{ "identifiers" => [...], "ids" => [...], "next" => "..." }`.
+    def find_objects(object_type_id, filter, options = {})
+      validate_whole_number!(object_type_id, "object_type_id")
+      raise ArgumentError, "filter must be a non-empty hash" unless filter.is_a?(Hash) && !filter.empty?
+
+      body = { object_type_id: object_type_id.to_s, filter: filter }
+
+      deliver(with_query(objects_path, options, %i[start limit]), body)
+    end
+
+    # Gets an object's attributes, with when each was set, and its
+    # identifiers. object_type_id is the type's numeric id, as an Integer or
+    # a String of digits.
+    #
+    # object_id is the object's `object_id` unless you set :id_type in
+    # options: "object_id" or "cio_object_id". Other keys are not sent.
+    # Returns the parsed response, `{ "object" => {...} }`.
+    def get_object_attributes(object_type_id, object_id, options = {})
+      get_object_resource(object_type_id, object_id, "attributes", options, %i[id_type])
+    end
+
+    # Lists the people related to an object. The API returns 50 at a time
+    # unless you set :limit.
+    #
+    # options pages the list; each key is optional:
+    #   :id_type - the kind of identifier object_id is, like #get_object_attributes
+    #   :start   - the `next` cursor from the previous page
+    #   :limit   - the most relationships to return, up to 1000
+    #
+    # An empty `next` means there are no more pages. Other keys are not sent.
+    # Returns the parsed response,
+    # `{ "cio_relationships" => [...], "next" => "..." }`.
+    def get_object_relationships(object_type_id, object_id, options = {})
+      get_object_resource(object_type_id, object_id, "relationships", options, %i[id_type start limit])
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -643,6 +701,17 @@ module Customerio
       validate_customer_id!(customer_id)
 
       deliver(with_query(customers_path(escape(customer_id), resource), options, allowed), nil, :get)
+    end
+
+    # Sends a GET to one of an object's resources, like "attributes", with the
+    # options named in `allowed` as the query string.
+    def get_object_resource(object_type_id, object_id, resource, options, allowed)
+      validate_whole_number!(object_type_id, "object_type_id")
+      valid = object_id.is_a?(Integer) || (object_id.is_a?(String) && !object_id.strip.empty?)
+      raise ArgumentError, "object_id must be a non-empty string or an integer" unless valid
+
+      path = objects_path(object_type_id, escape(object_id), resource)
+      deliver(with_query(path, options, allowed), nil, :get)
     end
 
     def deliver(path, message, method = :post)
@@ -760,6 +829,14 @@ module Customerio
 
     def exports_path(*segments)
       ["/v1/exports", *segments].join("/")
+    end
+
+    def object_types_path
+      "/v1/object_types"
+    end
+
+    def objects_path(*segments)
+      ["/v1/objects", *segments].join("/")
     end
   end
 end
