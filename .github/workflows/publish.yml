@@ -4,6 +4,9 @@ on:
   push:
     tags:
       - "v*"
+  # The release workflow starts this on the new tag. Run it by hand only on a
+  # version tag, since the rubygems environment refuses anything else.
+  workflow_dispatch:
 
 permissions:
   contents: write
