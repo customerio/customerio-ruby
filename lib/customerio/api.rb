@@ -693,6 +693,28 @@ module Customerio
       get_object_resource(object_type_id, object_id, "relationships", options, %i[id_type start limit])
     end
 
+    # Lists the activities across the workspace, newest first, like its
+    # activity log: attribute changes, events, messages and more. Activity
+    # from the past 30 days is always listed; older activity may not be. The
+    # API returns 10 at a time unless you set :limit.
+    #
+    # options filters and pages the list; each key is optional:
+    #   :start       - the `next` cursor from the previous page
+    #   :limit       - the most activities to return, up to 100
+    #   :type        - only this kind of activity, like "event" or "attribute_change"
+    #   :name        - with :type, only the event or attribute with this name
+    #   :deleted     - true to also list the activities of people who were deleted
+    #   :customer_id - only this person's activities
+    #   :id_type     - the kind of identifier :customer_id is, like #get_customer_attributes
+    #
+    # Other keys are not sent, nor are nil values. Returns the parsed
+    # response, `{ "activities" => [...], "next" => "..." }`.
+    def list_activities(options = {})
+      allowed = %i[start limit type name deleted customer_id id_type]
+
+      deliver(with_query(activities_path, options, allowed), nil, :get)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -837,6 +859,10 @@ module Customerio
 
     def objects_path(*segments)
       ["/v1/objects", *segments].join("/")
+    end
+
+    def activities_path
+      "/v1/activities"
     end
   end
 end

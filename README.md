@@ -807,6 +807,38 @@ end
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_object_types`.
 
+### List activities
+
+You can list the activities across your workspace, like its activity log, using the `APIClient`. `list_activities(options = {})` returns them newest first, 10 at a time. Activity from the past 30 days is always there; older activity may not be. Every `options` key is optional:
+
+* `:start` (the `next` cursor from the previous page) and `:limit`, up to 100.
+* `:type`, like `"event"` or `"attribute_change"`, and `:name` (an event or attribute name), which works only together with `:type`.
+* `:deleted`: `true` also lists the activities of people who were deleted.
+* `:customer_id` keeps one person's activities; `:id_type` works as in [Look up customers](#look-up-customers).
+
+The call returns the parsed response, and other `options` keys are not sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  page = client.list_activities(type: "event", name: "purchase", limit: 100)
+  page["activities"].each { |activity| puts activity["type"], activity["timestamp"] }
+
+  more = client.list_activities(type: "event", name: "purchase", limit: 100, start: page["next"])
+  puts more["activities"].length
+
+  mine = client.list_activities(customer_id: "person@example.com", id_type: "email")
+  puts mine["activities"].length
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, this call is on `cio.api_client`, like `cio.api_client.list_activities(limit: 10)`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:
