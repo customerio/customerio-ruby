@@ -2623,4 +2623,241 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "exports" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:export_body) do
+      {
+        export: {
+          id: 110,
+          user_id: 2,
+          user_email: "owner@example.com",
+          total: 12,
+          deduplicate_id: "110:1530296738",
+          type: "deliveries",
+          failed: false,
+          status: "done",
+          description: "Full deliveries export (created via the api)",
+          downloads: 0,
+          created_at: 1530296738,
+          updated_at: 1530296738,
+        },
+      }
+    end
+
+    describe "#list_exports" do
+      it "sends a GET request to the exports path" do
+        body = { exports: [export_body[:export]] }
+
+        stub = stub_request(:get, api_uri('/v1/exports'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_exports).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/exports'))
+          .to_return(status: 200, body: { exports: nil }.to_json, headers: {})
+
+        expect(client.list_exports).to eq({ "exports" => nil })
+        expect(
+          a_request(:get, api_uri('/v1/exports')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "handles other failures (5xx)" do
+        stub_request(:get, api_uri('/v1/exports'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_exports }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#get_export" do
+      it "sends a GET request to the export path" do
+        stub = stub_request(:get, api_uri('/v1/exports/110'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: export_body.to_json, headers: {})
+
+        expect(client.get_export(110)).to eq(JSON.parse(export_body.to_json))
+        expect(client.get_export("110")).to eq(JSON.parse(export_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the export id is not a whole number" do
+        [nil, "", "abc", "110/../1", "1.5", 1.5, -110, "110\n"].each do |export_id|
+          expect {
+            client.get_export(export_id)
+          }.to raise_error(ArgumentError, "export_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/exports/110'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_export(110) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#download_export" do
+      it "sends a GET request to the download path" do
+        body = { url: "https://example.com/exports/110.csv" }
+
+        stub = stub_request(:get, api_uri('/v1/exports/110/download'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.download_export(110)).to eq(JSON.parse(body.to_json))
+        expect(client.download_export("110")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the export id is not a whole number" do
+        [nil, "", "abc", "110/../1", 1.5].each do |export_id|
+          expect {
+            client.download_export(export_id)
+          }.to raise_error(ArgumentError, "export_id must be a whole number")
+        end
+      end
+
+      it "handles an expired export (410)" do
+        stub_request(:get, api_uri('/v1/exports/110/download'))
+          .to_return(status: 410, body: "export expired", headers: {})
+
+        expect { client.download_export(110) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("export expired")
+            expect(error.code).to eq("410")
+          }
+        )
+      end
+    end
+
+    describe "#create_customers_export" do
+      let(:filters) { { and: [{ segment: { id: 3 } }] } }
+
+      it "sends a POST request with the filters" do
+        stub = stub_request(:post, api_uri('/v1/exports/customers'))
+          .with(headers: request_headers, body: json(filters: filters))
+          .to_return(status: 200, body: export_body.to_json, headers: {})
+
+        expect(client.create_customers_export(filters)).to eq(JSON.parse(export_body.to_json))
+        client.create_customers_export(filters, nil)
+
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends the attributes when given" do
+        stub = stub_request(:post, api_uri('/v1/exports/customers'))
+          .with(headers: request_headers, body: json(filters: filters, attributes: ["email", "plan"]))
+          .to_return(status: 200, body: export_body.to_json, headers: {})
+
+        client.create_customers_export(filters, ["email", "plan"])
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the filters are not a non-empty hash" do
+        [nil, {}, [{ segment: { id: 3 } }], "segment=3"].each do |invalid|
+          expect {
+            client.create_customers_export(invalid)
+          }.to raise_error(ArgumentError, "filters must be a non-empty hash")
+        end
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        stub_request(:post, api_uri('/v1/exports/customers'))
+          .to_return(status: 400, body: { meta: { error: "example error" } }.to_json, headers: {})
+
+        expect { client.create_customers_export(filters) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("example error")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#create_deliveries_export" do
+      it "sends a POST request with one id" do
+        stub = stub_request(:post, api_uri('/v1/exports/deliveries'))
+          .with(headers: request_headers, body: json(campaign_id: 46))
+          .to_return(status: 200, body: export_body.to_json, headers: {})
+
+        expect(client.create_deliveries_export(campaign_id: 46)).to eq(JSON.parse(export_body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends every field it knows, and no other keys" do
+        fields = {
+          newsletter_id: 999,
+          campaign_id: 46,
+          action_id: 77,
+          template_id: 5,
+          transactional_message_id: 22,
+          start: 1517529600,
+          end: 1517702400,
+          attributes: ["email"],
+          metric: "delivered",
+          drafts: false,
+        }
+        stub = stub_request(:post, api_uri('/v1/exports/deliveries'))
+          .with(headers: request_headers, body: json(fields))
+          .to_return(status: 200, body: export_body.to_json, headers: {})
+
+        client.create_deliveries_export(fields.merge(type: "email", trigger_id: 3))
+
+        expect(stub).to have_been_requested
+      end
+
+      it "sends an empty body without options, and leaves out nil values" do
+        stub = stub_request(:post, api_uri('/v1/exports/deliveries'))
+          .with(headers: request_headers, body: "{}")
+          .to_return(status: 200, body: export_body.to_json, headers: {})
+
+        client.create_deliveries_export
+        client.create_deliveries_export(newsletter_id: nil, drafts: nil)
+
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the options are not a hash" do
+        [nil, 999, "campaign_id=46"].each do |invalid|
+          expect {
+            client.create_deliveries_export(invalid)
+          }.to raise_error(ArgumentError, "options must be a hash")
+        end
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        stub_request(:post, api_uri('/v1/exports/deliveries'))
+          .to_return(status: 400, body: { meta: { error: "maximum timespan is 1 year" } }.to_json, headers: {})
+
+        expect { client.create_deliveries_export(start: 1, end: 1717200000) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("maximum timespan is 1 year")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+  end
 end

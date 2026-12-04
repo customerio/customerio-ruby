@@ -559,6 +559,82 @@ module Customerio
       deliver(segments_path(segment_id), nil, :delete)
     end
 
+    # Lists the recent exports in the workspace, newest first. Each export has
+    # its `id`, `type` (like "customers" or "deliveries"), `status`
+    # ("pending", "done" or "failed") and row `total`. Returns the parsed
+    # response, `{ "exports" => [...] }`, where `exports` is nil when there
+    # are none.
+    def list_exports
+      deliver(exports_path, nil, :get)
+    end
+
+    # Gets an export by its numeric id. Its `status` is "done" once the file
+    # is ready for #download_export. Returns the parsed response,
+    # `{ "export" => {...} }`.
+    def get_export(export_id)
+      validate_whole_number!(export_id, "export_id")
+
+      deliver(exports_path(export_id), nil, :get)
+    end
+
+    # Gets a signed link to an export's file; it doesn't fetch the file. The
+    # link expires after 15 minutes. The API answers 404 while the export
+    # isn't ready and 410 once it has expired. Returns the parsed response,
+    # `{ "url" => "..." }`.
+    def download_export(export_id)
+      validate_whole_number!(export_id, "export_id")
+
+      deliver(exports_path(export_id, "download"), nil, :get)
+    end
+
+    # Starts an export of the people who match a filter, built like the filter
+    # #search_customers takes, such as `{ and: [{ segment: { id: 4 } }] }`.
+    # attributes is an optional Array of attribute names to add as columns,
+    # left out when nil. The export runs in the background: poll #get_export
+    # with the returned `id` until its `status` is "done". Returns the parsed
+    # response, `{ "export" => {...} }`.
+    def create_customers_export(filters, attributes = nil)
+      raise ArgumentError, "filters must be a non-empty hash" unless filters.is_a?(Hash) && !filters.empty?
+
+      body = { filters: filters }
+      body[:attributes] = attributes unless attributes.nil?
+
+      deliver(exports_path("customers"), body)
+    end
+
+    # Starts an export of deliveries (individual messages).
+    #
+    # options picks what to export; each key is optional:
+    #   :newsletter_id            - a one-time send
+    #   :campaign_id              - an automation
+    #   :action_id                - one action
+    #   :template_id              - one message template
+    #   :transactional_message_id - a transactional message
+    #   :start, :end              - only deliveries created in this window (Unix seconds)
+    #   :attributes               - an Array of person attribute names to add as columns
+    #   :metric                   - only deliveries with this metric, like "delivered"
+    #   :drafts                   - true to export drafts (messages not sent yet)
+    #                               instead of sent messages
+    #
+    # Send one id. With several, only the first of :action_id, :campaign_id,
+    # :template_id, :newsletter_id and :transactional_message_id counts; with
+    # none, the export holds every delivery in the window. Without :start it
+    # covers the last 6 months, or every delivery of a one-time send, and the
+    # API refuses a window over 1 year.
+    #
+    # Other keys are not sent, nor are nil values. The export runs in the
+    # background: poll #get_export with the returned `id` until its `status`
+    # is "done". Returns the parsed response, `{ "export" => {...} }`.
+    def create_deliveries_export(options = {})
+      validate_hash!(options, "options")
+      fields = %i[
+        newsletter_id campaign_id action_id template_id transactional_message_id
+        start end attributes metric drafts
+      ]
+
+      deliver(exports_path("deliveries"), options.slice(*fields).compact)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -680,6 +756,10 @@ module Customerio
 
     def segments_path(*segments)
       ["/v1/segments", *segments].join("/")
+    end
+
+    def exports_path(*segments)
+      ["/v1/exports", *segments].join("/")
     end
   end
 end
