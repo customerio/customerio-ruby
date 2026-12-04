@@ -1009,7 +1009,7 @@ With the one-key client, these calls are on `cio.api_client`, like `cio.api_clie
 
 You can look up your one-time sends (called newsletters in the API), their content variants, messages and metrics using the `APIClient`. Ids are the numeric ids of the newsletter and of its content variants, as an Integer or a String of digits. A newsletter has one content variant per language, and one per message of an A/B test. A `language` is a code like `"fr"`; an empty string means the default language.
 
-* `list_newsletters(options = {})`: the newsletters in the workspace. `options` takes `:start` (the `next` cursor from the previous page), `:limit` (up to 100) and `:sort` (`"asc"` for chronological order, `"desc"` for the newest first).
+* `list_newsletters(options = {})`: the newsletters in the workspace. `options` takes `:start` (the `next` cursor from the previous page), `:limit` (up to 100) and `:sort` (`"asc"` for chronological order, `"desc"` for the newest first). Stop when `next` is empty or `newsletters` is empty: a `:start` of `""` with a `:limit` returns the first page again, so following `next` loops forever.
 * `get_newsletter(newsletter_id)`: one newsletter.
 * `get_newsletter_contents(newsletter_id)`: the newsletter's content variants.
 * `get_newsletter_content(newsletter_id, content_id)`: one content variant.

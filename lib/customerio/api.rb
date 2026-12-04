@@ -1095,7 +1095,9 @@ module Customerio
     #   :sort  - "asc" for chronological order, "desc" for the newest first
     #
     # Other keys are not sent, nor are nil values. Returns the parsed
-    # response, `{ "newsletters" => [...], "next" => "..." }`.
+    # response, `{ "newsletters" => [...], "next" => "..." }`. Stop when
+    # `next` is empty or `newsletters` is empty: a `:start` of "" with a
+    # `:limit` returns the first page again, so following `next` loops forever.
     def list_newsletters(options = {})
       deliver(with_query(newsletters_path, options, %i[start limit sort]), nil, :get)
     end
