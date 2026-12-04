@@ -588,7 +588,7 @@ You can look up your API-triggered broadcasts, their messages and their metrics 
 
 * `list_broadcasts`: every API-triggered broadcast in the workspace.
 * `get_broadcast(broadcast_id)`: one broadcast.
-* `get_broadcast_triggers(broadcast_id, options = {})`: the times the broadcast was triggered, newest first, 10 at a time. `options` takes `:limit` and `:start`, a trigger id: only older triggers are returned, so pass the last id of the previous page.
+* `get_broadcast_triggers(broadcast_id, options = {})`: the times the broadcast was triggered, newest first, 10 at a time. `options` takes `:limit` and `:start`, a trigger id: only older triggers are returned, so pass the last id of the previous page. Stop when that last id is 1: a `:start` of 1 returns the newest page again, so following it loops forever.
 * `get_broadcast_actions(broadcast_id, options = {})`: the broadcast's actions, one per language variant of each message, 10 at a time. `options` takes `:start` (the `next` cursor from the previous page), `:limit` and `:sort` (`"desc"` for the newest first).
 * `get_broadcast_action(broadcast_id, action_id)`: one action.
 * `get_broadcast_action_language(broadcast_id, action_id, language)`: an action's translation in one language.

@@ -309,6 +309,9 @@ module Customerio
     #            pass the last id of the previous page to get the next one
     #   :limit - the most triggers to return
     #
+    # Stop paging when the last id on a page is 1: the API reads a :start of 1
+    # as no :start and returns the newest page again, so following it loops.
+    #
     # Other keys are not sent. Returns the parsed response,
     # `{ "triggers" => [...] }`.
     def get_broadcast_triggers(broadcast_id, options = {})
