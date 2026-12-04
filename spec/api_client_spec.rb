@@ -857,4 +857,459 @@ describe Customerio::APIClient do
       )
     end
   end
+
+  describe "optional send fields" do
+    it "sends auto_create on an email" do
+      req = Customerio::SendEmailRequest.new(
+        to: "person@example.com",
+        identifiers: { id: "c1" },
+        transactional_message_id: "welcome",
+        auto_create: true,
+      )
+
+      expect(req.message[:auto_create]).to eq(true)
+
+      stub_request(:post, api_uri('/v1/send/email'))
+        .with(headers: request_headers, body: req.message)
+        .to_return(status: 200, body: { delivery_id: 1 }.to_json, headers: {})
+
+      expect(client.send_email(req)).to eq({ "delivery_id" => 1 })
+    end
+
+    it "sends auto_create and custom_payload on a push" do
+      custom_payload = {
+        ios: { apns: { aps: { sound: "default" } } },
+        android: { message: { data: { key: "value" } } },
+      }
+
+      req = Customerio::SendPushRequest.new(
+        identifiers: { id: "c1" },
+        transactional_message_id: "welcome",
+        custom_payload: custom_payload,
+        auto_create: true,
+      )
+
+      expect(req.message).to include(custom_payload: custom_payload, auto_create: true)
+
+      stub_request(:post, api_uri('/v1/send/push'))
+        .with(headers: request_headers, body: req.message)
+        .to_return(status: 200, body: { delivery_id: 1 }.to_json, headers: {})
+
+      expect(client.send_push(req)).to eq({ "delivery_id" => 1 })
+    end
+
+    it "sends auto_create on an SMS" do
+      req = Customerio::SendSMSRequest.new(
+        identifiers: { id: "c1" },
+        transactional_message_id: "welcome",
+        auto_create: true,
+      )
+
+      expect(req.message[:auto_create]).to eq(true)
+
+      stub_request(:post, api_uri('/v1/send/sms'))
+        .with(headers: request_headers, body: req.message)
+        .to_return(status: 200, body: { delivery_id: 1 }.to_json, headers: {})
+
+      expect(client.send_sms(req)).to eq({ "delivery_id" => 1 })
+    end
+
+    it "sends to and auto_create on an inbox message" do
+      req = Customerio::SendInboxMessageRequest.new(
+        identifiers: { id: "c1" },
+        transactional_message_id: "order_shipped",
+        to: "c1",
+        auto_create: false,
+      )
+
+      expect(req.message).to include(to: "c1", auto_create: false)
+
+      stub_request(:post, api_uri('/v1/send/inbox_message'))
+        .with(headers: request_headers, body: req.message)
+        .to_return(status: 200, body: { delivery_id: 1 }.to_json, headers: {})
+
+      expect(client.send_inbox_message(req)).to eq({ "delivery_id" => 1 })
+    end
+
+    it "sends auto_create on an in-app message" do
+      req = Customerio::SendInAppRequest.new(
+        identifiers: { id: "c1" },
+        transactional_message_id: "order_confirmation",
+        auto_create: true,
+      )
+
+      expect(req.message[:auto_create]).to eq(true)
+
+      stub_request(:post, api_uri('/v1/send/in_app'))
+        .with(headers: request_headers, body: req.message)
+        .to_return(status: 200, body: { delivery_id: 1 }.to_json, headers: {})
+
+      expect(client.send_in_app(req)).to eq({ "delivery_id" => 1 })
+    end
+  end
+
+  context "transactional messages" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:message_body) do
+      {
+        message: {
+          id: 2,
+          name: "password reset",
+          description: "",
+          send_to_unsubscribed: true,
+          link_tracking: true,
+          open_tracking: true,
+          hide_message_body: false,
+          queue_drafts: false,
+          created_at: 1552341937,
+          updated_at: 1552341937,
+        },
+      }
+    end
+
+    let(:content_body) do
+      {
+        content: {
+          id: 139,
+          name: "password reset",
+          body: "<p>Hi</p>",
+          language: "fr",
+          type: "email",
+          subject: "Bonjour",
+        },
+      }
+    end
+
+    describe "#list_transactional_messages" do
+      it "sends a GET request to the transactional path" do
+        body = { messages: [message_body[:message]] }
+
+        stub_request(:get, api_uri('/v1/transactional'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_transactional_messages).to eq(JSON.parse(body.to_json))
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/transactional'))
+          .to_return(status: 200, body: { messages: [] }.to_json, headers: {})
+
+        client.list_transactional_messages
+
+        expect(
+          a_request(:get, api_uri('/v1/transactional')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "handles other failures (5xx)" do
+        stub_request(:get, api_uri('/v1/transactional'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_transactional_messages }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#get_transactional_message" do
+      it "sends a GET request to the transactional message path" do
+        stub = stub_request(:get, api_uri('/v1/transactional/2'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: message_body.to_json, headers: {})
+
+        expect(client.get_transactional_message(2)).to eq(JSON.parse(message_body.to_json))
+        expect(client.get_transactional_message("2")).to eq(JSON.parse(message_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the transactional id is not a whole number" do
+        [nil, "", "abc", "2/../1", "1.5", 1.5, -2, "2\n", "welcome"].each do |transactional_id|
+          expect {
+            client.get_transactional_message(transactional_id)
+          }.to raise_error(ArgumentError, "transactional_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/transactional/2'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_transactional_message(2) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_transactional_message_contents" do
+      it "sends a GET request to the contents path" do
+        body = { contents: [content_body[:content]] }
+
+        stub_request(:get, api_uri('/v1/transactional/2/contents'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_transactional_message_contents(2)).to eq(JSON.parse(body.to_json))
+      end
+
+      it "raises an error when the transactional id is not a whole number" do
+        expect {
+          client.get_transactional_message_contents("abc")
+        }.to raise_error(ArgumentError, "transactional_id must be a whole number")
+      end
+    end
+
+    describe "#get_transactional_message_content" do
+      it "sends a GET request to the content path" do
+        stub_request(:get, api_uri('/v1/transactional/2/contents/139'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        expect(client.get_transactional_message_content(2, "139")).to eq(JSON.parse(content_body.to_json))
+      end
+
+      it "raises an error when an id is not a whole number" do
+        expect {
+          client.get_transactional_message_content("abc", 139)
+        }.to raise_error(ArgumentError, "transactional_id must be a whole number")
+
+        expect {
+          client.get_transactional_message_content(2, nil)
+        }.to raise_error(ArgumentError, "content_id must be a whole number")
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        err_json = { meta: { error: "example error" } }.to_json
+
+        stub_request(:get, api_uri('/v1/transactional/2/contents/139'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.get_transactional_message_content(2, 139) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("example error")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#get_transactional_message_language" do
+      it "sends a GET request to the language path" do
+        body = content_body
+
+        stub_request(:get, api_uri('/v1/transactional/2/language/fr'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_transactional_message_language(2, "fr")).to eq(JSON.parse(body.to_json))
+      end
+
+      it "escapes the language" do
+        stub = stub_request(:get, api_uri('/v1/transactional/2/language/x%2F..%3Fa%20b'))
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        client.get_transactional_message_language(2, "x/..?a b")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "asks for the default language when the language is empty" do
+        stub = stub_request(:get, api_uri('/v1/transactional/2/language/'))
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        client.get_transactional_message_language(2, "")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the language is not a string" do
+        [nil, :fr, 1].each do |language|
+          expect {
+            client.get_transactional_message_language(2, language)
+          }.to raise_error(ArgumentError, "language must be a string")
+        end
+      end
+    end
+
+    describe "#get_transactional_message_deliveries" do
+      let(:deliveries_body) { { messages: [{ id: "abc", type: "email" }], next: "def" } }
+
+      it "sends a GET request to the messages path" do
+        stub_request(:get, api_uri('/v1/transactional/2/messages'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: deliveries_body.to_json, headers: {})
+
+        expect(client.get_transactional_message_deliveries(2)).to eq(JSON.parse(deliveries_body.to_json))
+      end
+
+      it "sends the filters it knows as a query string" do
+        stub = stub_request(:get, api_uri('/v1/transactional/2/messages'))
+          .with(query: {
+            start: "abc", limit: "10", metric: "delivered",
+            start_ts: "1700000000", end_ts: "1700086400", get_tracked_responses: "false",
+          })
+          .to_return(status: 200, body: deliveries_body.to_json, headers: {})
+
+        client.get_transactional_message_deliveries(
+          2,
+          start: "abc", limit: 10, metric: "delivered", state: "sent",
+          start_ts: 1700000000, end_ts: 1700086400, get_tracked_responses: false,
+          type: "email", campaign_id: nil,
+        )
+
+        expect(stub).to have_been_requested
+      end
+
+      it "leaves out options that are nil" do
+        stub = stub_request(:get, api_uri('/v1/transactional/2/messages?limit=5'))
+          .to_return(status: 200, body: deliveries_body.to_json, headers: {})
+
+        client.get_transactional_message_deliveries(2, limit: 5, start: nil)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when options is not a hash" do
+        expect {
+          client.get_transactional_message_deliveries(2, "limit=5")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+
+    describe "#get_transactional_message_metrics" do
+      let(:metrics_body) { { metric: { series: { sent: [1, 2], delivered: [1, 2] } } } }
+
+      it "sends a GET request to the metrics path" do
+        stub_request(:get, api_uri('/v1/transactional/2/metrics'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        expect(client.get_transactional_message_metrics(2)).to eq(JSON.parse(metrics_body.to_json))
+      end
+
+      it "sends period and steps as a query string" do
+        stub = stub_request(:get, api_uri('/v1/transactional/2/metrics'))
+          .with(query: { period: "weeks", steps: "4" })
+          .to_return(status: 200, body: metrics_body.to_json, headers: {})
+
+        client.get_transactional_message_metrics(2, period: "weeks", steps: 4, unique: true)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the transactional id is not a whole number" do
+        expect {
+          client.get_transactional_message_metrics("abc")
+        }.to raise_error(ArgumentError, "transactional_id must be a whole number")
+      end
+    end
+
+    describe "#get_transactional_message_link_metrics" do
+      let(:links_body) { { links: [{ link: { id: 1, href: "https://example.com" }, metric: { series: { clicked: [1] } } }] } }
+
+      it "sends a GET request to the link metrics path" do
+        stub_request(:get, api_uri('/v1/transactional/2/metrics/links'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        expect(client.get_transactional_message_link_metrics(2)).to eq(JSON.parse(links_body.to_json))
+      end
+
+      it "sends period, steps and unique as a query string" do
+        stub = stub_request(:get, api_uri('/v1/transactional/2/metrics/links'))
+          .with(query: { period: "days", steps: "7", unique: "true" })
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        client.get_transactional_message_link_metrics(2, period: "days", steps: 7, unique: true)
+
+        expect(stub).to have_been_requested
+      end
+    end
+
+    describe "#update_transactional_message_content" do
+      let(:data) { { body: "<p>Hello</p>", subject: "Hello" } }
+
+      it "sends a PUT request with the data to the content path" do
+        body = { content: [content_body[:content]] }
+
+        stub_request(:put, api_uri('/v1/transactional/2/content/139'))
+          .with(headers: request_headers, body: data)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.update_transactional_message_content(2, 139, data)).to eq(JSON.parse(body.to_json))
+      end
+
+      it "raises an error when an id is not a whole number" do
+        expect {
+          client.update_transactional_message_content("abc", 139, data)
+        }.to raise_error(ArgumentError, "transactional_id must be a whole number")
+
+        expect {
+          client.update_transactional_message_content(2, "", data)
+        }.to raise_error(ArgumentError, "content_id must be a whole number")
+      end
+
+      it "raises an error when data is not a hash" do
+        [nil, "body", []].each do |bad|
+          expect {
+            client.update_transactional_message_content(2, 139, bad)
+          }.to raise_error(ArgumentError, "data must be a hash")
+        end
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        err_json = { meta: { error: "example error" } }.to_json
+
+        stub_request(:put, api_uri('/v1/transactional/2/content/139'))
+          .with(body: data)
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.update_transactional_message_content(2, 139, data) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("example error")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#update_transactional_message_language" do
+      let(:data) { { body: "<p>Bonjour</p>", subject: "Bonjour" } }
+
+      it "sends a PUT request with the data to the language path" do
+        body = { content: [content_body[:content]] }
+
+        stub_request(:put, api_uri('/v1/transactional/2/language/fr'))
+          .with(headers: request_headers, body: data)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.update_transactional_message_language(2, "fr", data)).to eq(JSON.parse(body.to_json))
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.update_transactional_message_language("abc", "fr", data)
+        }.to raise_error(ArgumentError, "transactional_id must be a whole number")
+
+        expect {
+          client.update_transactional_message_language(2, nil, data)
+        }.to raise_error(ArgumentError, "language must be a string")
+
+        expect {
+          client.update_transactional_message_language(2, "fr", nil)
+        }.to raise_error(ArgumentError, "data must be a hash")
+      end
+    end
+  end
 end

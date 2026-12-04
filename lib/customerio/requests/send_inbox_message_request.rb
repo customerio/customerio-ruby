@@ -10,6 +10,8 @@ module Customerio
       queue_draft
       send_at
       language
+      to
+      auto_create
     ].freeze
 
     attr_reader :message
