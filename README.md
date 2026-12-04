@@ -613,13 +613,28 @@ request = Customerio::TriggerBroadcastRequest.new(
 client.trigger_broadcast(request)
 ```
 
+To cancel a scheduled trigger before it fires, pass the broadcast id and the trigger's `id` from the `trigger_broadcast` response to `cancel_broadcast_trigger(broadcast_id, trigger_id)`. It returns the parsed response, `{ "trigger" => {...} }`, with `cancelled_at` set. The API answers 409 once the broadcast is resolving its audience, sending without a `rate_limit`, or sent; a rate-limited send can be canceled while it sends, and people who already entered continue through the broadcast. Canceling a trigger doesn't cancel the broadcast, so you can trigger it again.
+
+```ruby
+trigger = client.trigger_broadcast(request)
+
+begin
+  canceled = client.cancel_broadcast_trigger(12, trigger["id"])
+  puts canceled["trigger"]["cancelled_at"]
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
 ### Read and update broadcasts
 
-You can look up your API-triggered broadcasts, their messages and their metrics, and change their actions, using the `APIClient`. Ids are the numeric ids of the broadcast and of its actions, as an Integer or a String of digits. A `language` is a code like `"fr"`; an empty string means the default language.
+You can look up your API-triggered broadcasts, their triggers, messages and metrics, and change their actions, using the `APIClient`. Ids are the numeric ids of the broadcast and of its actions, as an Integer or a String of digits. A `language` is a code like `"fr"`; an empty string means the default language.
 
 * `list_broadcasts`: every API-triggered broadcast in the workspace.
 * `get_broadcast(broadcast_id)`: one broadcast.
 * `get_broadcast_triggers(broadcast_id, options = {})`: the times the broadcast was triggered, newest first, 10 at a time. `options` takes `:limit` and `:start`, a trigger id: only older triggers are returned, so pass the last id of the previous page. Stop when that last id is 1: a `:start` of 1 returns the newest page again, so following it loops forever.
+* `get_broadcast_trigger_status(broadcast_id, trigger_id)`: one trigger: when it was created, scheduled, processed or canceled.
+* `get_broadcast_trigger_errors(broadcast_id, trigger_id, options = {})`: the errors a trigger produced, such as problems in its audience or data file, each a String like `"line 2: ..."`. `options` takes `:start` (the `next` value from the previous page) and `:limit`.
 * `get_broadcast_actions(broadcast_id, options = {})`: the broadcast's actions, one per language variant of each message, 10 at a time. `options` takes `:start` (the `next` cursor from the previous page), `:limit` and `:sort` (`"desc"` for the newest first).
 * `get_broadcast_action(broadcast_id, action_id)`: one action.
 * `get_broadcast_action_language(broadcast_id, action_id, language)`: an action's translation in one language.
@@ -946,9 +961,9 @@ end
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_reporting_webhooks`.
 
-### Read campaigns
+### Read and update campaigns
 
-You can look up your campaigns (automations), their actions, messages and metrics using the `APIClient`. Ids are the numeric ids of the campaign and of its actions, as an Integer or a String of digits. A `language` is a code like `"fr"`; an empty string means the default language.
+You can look up your campaigns (automations), their actions, messages and metrics, and change their actions, using the `APIClient`. Ids are the numeric ids of the campaign and of its actions, as an Integer or a String of digits. A `language` is a code like `"fr"`; an empty string means the default language.
 
 * `list_campaigns`: every campaign in the workspace.
 * `get_campaign(campaign_id)`: one campaign.
@@ -985,6 +1000,8 @@ rescue Customerio::InvalidResponse => e
   puts e.code, e.message
 end
 ```
+
+To change an action, `update_campaign_action(campaign_id, action_id, data)` and `update_campaign_action_language(campaign_id, action_id, language, data)` take a Hash of the fields to change, like `{ subject: "Welcome aboard", body: "..." }`, or `{ sending_state: "off" }` to stop sending it (`"automatic"`, `"draft"` or `"off"`). Only the fields you send change. Each returns the parsed response, `{ "action" => {...} }`.
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_campaigns`.
 

@@ -1793,6 +1793,170 @@ describe Customerio::APIClient do
       end
     end
 
+    describe "#get_broadcast_trigger_status" do
+      let(:trigger_body) do
+        { trigger: { id: 9, broadcast_id: 2, created_at: 1520467200, processed_at: 1520467260, scheduled_at: 0, cancelled_at: 0 } }
+      end
+
+      it "sends a GET request to the trigger path" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/2/triggers/9'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: trigger_body.to_json, headers: {})
+
+        expect(client.get_broadcast_trigger_status(2, 9)).to eq(JSON.parse(trigger_body.to_json))
+        expect(client.get_broadcast_trigger_status("2", "9")).to eq(JSON.parse(trigger_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/campaigns/2/triggers/9'))
+          .to_return(status: 200, body: trigger_body.to_json, headers: {})
+
+        client.get_broadcast_trigger_status(2, 9)
+
+        expect(
+          a_request(:get, api_uri('/v1/campaigns/2/triggers/9')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "raises an error when an id is not a whole number" do
+        [nil, "", "abc", "2/../1", 1.5, -2].each do |broadcast_id|
+          expect {
+            client.get_broadcast_trigger_status(broadcast_id, 9)
+          }.to raise_error(ArgumentError, "broadcast_id must be a whole number")
+        end
+
+        [nil, "", "abc", "9/../1", 1.5, -9].each do |trigger_id|
+          expect {
+            client.get_broadcast_trigger_status(2, trigger_id)
+          }.to raise_error(ArgumentError, "trigger_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/campaigns/2/triggers/9'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_broadcast_trigger_status(2, 9) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_broadcast_trigger_errors" do
+      let(:errors_body) { { errors: ["line 2: missing email"], next: 14 } }
+
+      it "sends a GET request to the trigger errors path" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/2/triggers/9/errors'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: errors_body.to_json, headers: {})
+
+        expect(client.get_broadcast_trigger_errors(2, 9)).to eq(JSON.parse(errors_body.to_json))
+        expect(client.get_broadcast_trigger_errors("2", "9", {})).to eq(JSON.parse(errors_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends start and limit as a query string and returns next" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/2/triggers/9/errors'))
+          .with(headers: get_request_headers, query: { start: "14", limit: "5" })
+          .to_return(status: 200, body: errors_body.to_json, headers: {})
+
+        page = client.get_broadcast_trigger_errors(2, 9, start: 14, limit: 5, sort: "desc")
+
+        expect(stub).to have_been_requested
+        expect(page["next"]).to eq(14)
+      end
+
+      it "leaves out nil options" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/2/triggers/9/errors?limit=5'))
+          .to_return(status: 200, body: errors_body.to_json, headers: {})
+
+        client.get_broadcast_trigger_errors(2, 9, start: nil, limit: 5)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_broadcast_trigger_errors("abc", 9)
+        }.to raise_error(ArgumentError, "broadcast_id must be a whole number")
+
+        expect {
+          client.get_broadcast_trigger_errors(2, "9/..")
+        }.to raise_error(ArgumentError, "trigger_id must be a whole number")
+
+        expect {
+          client.get_broadcast_trigger_errors(2, 9, "limit=5")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+
+    describe "#cancel_broadcast_trigger" do
+      let(:trigger_body) do
+        { trigger: { id: 9, broadcast_id: 2, created_at: 1520467200, scheduled_at: 1520470800, cancelled_at: 1520467500 } }
+      end
+
+      it "sends a POST request with no body to the cancel path" do
+        stub = stub_request(:post, api_uri('/v1/campaigns/2/triggers/9/cancel'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: trigger_body.to_json, headers: {})
+
+        expect(client.cancel_broadcast_trigger(2, 9)).to eq(JSON.parse(trigger_body.to_json))
+        expect(client.cancel_broadcast_trigger("2", "9")).to eq(JSON.parse(trigger_body.to_json))
+        expect(stub).to have_been_requested.twice
+        expect(
+          a_request(:post, api_uri('/v1/campaigns/2/triggers/9/cancel')).with { |request|
+            request.body.to_s.empty? && request.headers["Content-Type"] != "application/json"
+          }
+        ).to have_been_made.twice
+      end
+
+      it "raises an error when an id is not a whole number" do
+        [nil, "", "abc", "2/../1", 1.5, -2].each do |broadcast_id|
+          expect {
+            client.cancel_broadcast_trigger(broadcast_id, 9)
+          }.to raise_error(ArgumentError, "broadcast_id must be a whole number")
+        end
+
+        [nil, "", "abc", "9/../1", 1.5, -9].each do |trigger_id|
+          expect {
+            client.cancel_broadcast_trigger(2, trigger_id)
+          }.to raise_error(ArgumentError, "trigger_id must be a whole number")
+        end
+      end
+
+      it "handles conflicts (409)" do
+        stub_request(:post, api_uri('/v1/campaigns/2/triggers/9/cancel'))
+          .to_return(status: 409, body: "conflict", headers: {})
+
+        expect { client.cancel_broadcast_trigger(2, 9) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("conflict")
+            expect(error.code).to eq("409")
+          }
+        )
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        err_json = { errors: [{ detail: "example error", status: "400" }] }.to_json
+
+        stub_request(:post, api_uri('/v1/campaigns/2/triggers/9/cancel'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.cancel_broadcast_trigger(2, 9) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("example error")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
     describe "#update_broadcast_action" do
       let(:data) { { subject: "This week", body: "<p>Hello</p>" } }
 
@@ -4306,6 +4470,127 @@ describe Customerio::APIClient do
         expect {
           client.get_campaign_messages(3, "limit=10")
         }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+
+    describe "#update_campaign_action" do
+      let(:data) { { subject: "Welcome aboard", body: "<p>Hello</p>" } }
+
+      it "sends a PUT request with the data to the action path" do
+        stub = stub_request(:put, api_uri('/v1/campaigns/3/actions/7'))
+          .with(headers: request_headers, body: data)
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        expect(client.update_campaign_action(3, 7, data)).to eq(JSON.parse(action_body.to_json))
+        expect(client.update_campaign_action("3", "7", data)).to eq(JSON.parse(action_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends only the fields given" do
+        stub = stub_request(:put, api_uri('/v1/campaigns/3/actions/7'))
+          .with(body: { sending_state: "draft" })
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        client.update_campaign_action(3, 7, sending_state: "draft")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "", "abc", "3/../1", 1.5, -3].each do |campaign_id|
+          expect {
+            client.update_campaign_action(campaign_id, 7, data)
+          }.to raise_error(ArgumentError, "campaign_id must be a whole number")
+        end
+
+        expect {
+          client.update_campaign_action(3, "7/..", data)
+        }.to raise_error(ArgumentError, "action_id must be a whole number")
+
+        [nil, "body", []].each do |bad|
+          expect {
+            client.update_campaign_action(3, 7, bad)
+          }.to raise_error(ArgumentError, "data must be a hash")
+        end
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        err_json = { errors: [{ detail: "example error", status: "400" }] }.to_json
+
+        stub_request(:put, api_uri('/v1/campaigns/3/actions/7'))
+          .with(body: data)
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.update_campaign_action(3, 7, data) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("example error")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+
+      it "handles conflicts (409)" do
+        stub_request(:put, api_uri('/v1/campaigns/3/actions/7'))
+          .with(body: data)
+          .to_return(status: 409, body: "conflict", headers: {})
+
+        expect { client.update_campaign_action(3, 7, data) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("409")
+          }
+        )
+      end
+    end
+
+    describe "#update_campaign_action_language" do
+      let(:data) { { subject: "Bienvenue", body: "<p>Bonjour</p>" } }
+
+      it "sends a PUT request with the data to the language path" do
+        stub_request(:put, api_uri('/v1/campaigns/3/actions/7/language/fr'))
+          .with(headers: request_headers, body: data)
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        expect(client.update_campaign_action_language(3, 7, "fr", data)).to eq(JSON.parse(action_body.to_json))
+      end
+
+      it "escapes the language" do
+        stub = stub_request(:put, api_uri('/v1/campaigns/3/actions/7/language/x%2F..%3Fa%20b'))
+          .with(body: data)
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        client.update_campaign_action_language(3, 7, "x/..?a b", data)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "updates the default language when the language is empty" do
+        stub = stub_request(:put, api_uri('/v1/campaigns/3/actions/7/language/'))
+          .with(body: data)
+          .to_return(status: 200, body: action_body.to_json, headers: {})
+
+        client.update_campaign_action_language(3, 7, "", data)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.update_campaign_action_language("abc", 7, "fr", data)
+        }.to raise_error(ArgumentError, "campaign_id must be a whole number")
+
+        expect {
+          client.update_campaign_action_language(3, nil, "fr", data)
+        }.to raise_error(ArgumentError, "action_id must be a whole number")
+
+        [nil, :fr, 1].each do |language|
+          expect {
+            client.update_campaign_action_language(3, 7, language, data)
+          }.to raise_error(ArgumentError, "language must be a string")
+        end
+
+        expect {
+          client.update_campaign_action_language(3, 7, "fr", nil)
+        }.to raise_error(ArgumentError, "data must be a hash")
       end
     end
   end

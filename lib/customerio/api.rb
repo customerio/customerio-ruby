@@ -320,6 +320,47 @@ module Customerio
       deliver(with_query(broadcast_path(broadcast_id, "triggers"), options, %i[start limit]), nil, :get)
     end
 
+    # Gets one trigger of a broadcast by the trigger's numeric id: when it
+    # was created, scheduled, processed or canceled. Returns the parsed
+    # response, `{ "trigger" => {...} }`.
+    def get_broadcast_trigger_status(broadcast_id, trigger_id)
+      validate_whole_number!(broadcast_id, "broadcast_id")
+      validate_whole_number!(trigger_id, "trigger_id")
+
+      deliver(campaigns_path(broadcast_id, "triggers", trigger_id), nil, :get)
+    end
+
+    # Lists the errors a broadcast trigger produced, such as problems in its
+    # audience or data file, each a String like "line 2: ...".
+    #
+    # options pages the list; each key is optional:
+    #   :start - the `next` value from the previous page
+    #   :limit - the most errors to return
+    #
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "errors" => [...], "next" => ... }`.
+    def get_broadcast_trigger_errors(broadcast_id, trigger_id, options = {})
+      validate_whole_number!(broadcast_id, "broadcast_id")
+      validate_whole_number!(trigger_id, "trigger_id")
+      path = campaigns_path(broadcast_id, "triggers", trigger_id, "errors")
+
+      deliver(with_query(path, options, %i[start limit]), nil, :get)
+    end
+
+    # Cancels a broadcast trigger you scheduled with :scheduled_at, before it
+    # fires. The API answers 409 when the broadcast is resolving its audience,
+    # already sending without a :rate_limit, or already sent; a rate-limited
+    # send can be canceled while it sends, and people who already entered the
+    # broadcast continue through it. The broadcast itself is not canceled, so
+    # you can trigger it again. Returns the parsed response,
+    # `{ "trigger" => {...} }`, with the trigger's cancelled_at set.
+    def cancel_broadcast_trigger(broadcast_id, trigger_id)
+      validate_whole_number!(broadcast_id, "broadcast_id")
+      validate_whole_number!(trigger_id, "trigger_id")
+
+      deliver(campaigns_path(broadcast_id, "triggers", trigger_id, "cancel"), nil, :post)
+    end
+
     # Updates a broadcast action, by the action's numeric id. data is a Hash
     # of the fields to change, like `{ subject: "...", body: "..." }`, or
     # `{ sending_state: "draft" }` ("automatic", "draft" or "off"); only
@@ -1016,6 +1057,31 @@ module Customerio
       query = %i[start limit type metric drafts start_ts end_ts get_tracked_responses]
 
       deliver(with_query(campaigns_path(campaign_id, "messages"), options, query), nil, :get)
+    end
+
+    # Updates a campaign action, by the action's numeric id. data is a Hash of
+    # the fields to change, like `{ subject: "...", body: "..." }`, or
+    # `{ sending_state: "draft" }` ("automatic", "draft" or "off"); only
+    # those fields change. Returns the parsed response, `{ "action" => {...} }`.
+    def update_campaign_action(campaign_id, action_id, data)
+      validate_whole_number!(campaign_id, "campaign_id")
+      validate_whole_number!(action_id, "action_id")
+      validate_hash!(data, "data")
+
+      deliver(campaigns_path(campaign_id, "actions", action_id), data, :put)
+    end
+
+    # Updates the translation of a campaign action in one language, such as
+    # "fr". An empty string updates the default language. data is a Hash of
+    # the fields to change, like #update_campaign_action takes; only those
+    # fields change. Returns the parsed response, `{ "action" => {...} }`.
+    def update_campaign_action_language(campaign_id, action_id, language, data)
+      validate_whole_number!(campaign_id, "campaign_id")
+      validate_whole_number!(action_id, "action_id")
+      validate_language!(language)
+      validate_hash!(data, "data")
+
+      deliver(campaigns_path(campaign_id, "actions", action_id, "language", escape(language)), data, :put)
     end
 
     private
