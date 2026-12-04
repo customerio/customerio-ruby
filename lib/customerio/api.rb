@@ -347,7 +347,135 @@ module Customerio
       deliver(broadcast_path(broadcast_id, "actions", action_id, "language", escape(language)), data, :put)
     end
 
+    # Finds the people with an email address. Returns the parsed response,
+    # `{ "results" => [{ "id" => ..., "email" => ..., "cio_id" => ... }] }`,
+    # with an empty list when nobody matches.
+    def get_customers_by_email(email)
+      raise ArgumentError, "email must be a non-empty string" unless email.is_a?(String) && !email.strip.empty?
+
+      deliver(with_query(customers_path, { email: email }, %i[email]), nil, :get)
+    end
+
+    # Searches for people with a filter, like
+    # `{ and: [{ segment: { id: 4 } }, { attribute: { field: "plan", operator: "eq", value: "pro" } }] }`.
+    # The API returns 50 people at a time unless you set :limit.
+    #
+    # options pages the list; each key is optional:
+    #   :start - the `next` cursor from the previous page
+    #   :limit - the most people to return, up to 1000
+    #
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "identifiers" => [...], "ids" => [...], "next" => "..." }`.
+    def search_customers(filter, options = {})
+      validate_hash!(filter, "filter")
+
+      deliver(with_query(customers_path, options, %i[start limit]), { filter: filter })
+    end
+
+    # Gets the attributes and devices of up to 100 people in one request;
+    # the API looks up the first 100 ids and leaves out ids it can't find.
+    # ids is an Array of identifiers, `id` values unless you set :id_type.
+    #
+    # options takes :id_type, the kind of identifier in ids: "id", "email",
+    # "phone" or "cio_id". Without it, each value is read as an `id`, or as a
+    # `cio_id` when it is one. Other keys are not sent. Returns the parsed
+    # response, `{ "customers" => [...] }`.
+    def get_customers_attributes(ids, options = {})
+      valid = ids.is_a?(Array) && !ids.empty? && ids.all? { |id| id.is_a?(String) || id.is_a?(Integer) }
+      raise ArgumentError, "ids must be a non-empty array of strings or integers" unless valid
+
+      deliver(with_query(customers_path("attributes"), options, %i[id_type]), { ids: ids.map(&:to_s) })
+    end
+
+    # Gets a person's attributes, devices and identifiers.
+    #
+    # customer_id is the person's `id` unless you set :id_type in options:
+    # "id", "email", "phone" or "cio_id". Without it, a `cio_id` value is
+    # also found. The other #get_customer_* calls take :id_type the same way.
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "customer" => {...} }`.
+    def get_customer_attributes(customer_id, options = {})
+      get_customer_resource(customer_id, "attributes", options, %i[id_type])
+    end
+
+    # Lists a person's activities, like attribute changes, events and
+    # messages. The API returns 10 at a time unless you set :limit.
+    #
+    # options filters and pages the list; each key is optional:
+    #   :id_type - the kind of identifier customer_id is, like #get_customer_attributes
+    #   :start   - the `next` cursor from the previous page
+    #   :limit   - the most activities to return, up to 100
+    #   :type    - only this kind of activity, like "event" or "attribute_change"
+    #   :name    - with :type, only the event or attribute with this name
+    #
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "activities" => [...], "next" => "..." }`.
+    def get_customer_activities(customer_id, options = {})
+      get_customer_resource(customer_id, "activities", options, %i[id_type start limit type name])
+    end
+
+    # Lists the messages sent to a person. Without :start_ts and :end_ts the
+    # API returns the last 6 months, 50 at a time unless you set :limit.
+    #
+    # options filters and pages the list; each key is optional:
+    #   :id_type           - the kind of identifier customer_id is, like #get_customer_attributes
+    #   :start             - the `next` cursor from the previous page
+    #   :limit             - the most messages to return, up to 1000
+    #   :start_ts, :end_ts - only messages created in this window (Unix seconds)
+    #
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "messages" => [...], "next" => "..." }`.
+    def get_customer_messages(customer_id, options = {})
+      get_customer_resource(customer_id, "messages", options, %i[id_type start limit start_ts end_ts])
+    end
+
+    # Lists the objects a person is related to.
+    #
+    # options pages the list; each key is optional:
+    #   :id_type - the kind of identifier customer_id is, like #get_customer_attributes
+    #   :start   - the `next` cursor from the previous page
+    #   :limit   - the most relationships to return
+    #
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "cio_relationships" => [...], "next" => "..." }`.
+    def get_customer_relationships(customer_id, options = {})
+      get_customer_resource(customer_id, "relationships", options, %i[id_type start limit])
+    end
+
+    # Lists the segments a person belongs to. options takes :id_type, like
+    # #get_customer_attributes; other keys are not sent. Returns the parsed
+    # response, `{ "segments" => [...] }`.
+    def get_customer_segments(customer_id, options = {})
+      get_customer_resource(customer_id, "segments", options, %i[id_type])
+    end
+
+    # Gets a person's subscription preferences: the topics they are
+    # subscribed to, and the text of the subscription center.
+    #
+    # options takes :id_type, like #get_customer_attributes, and :language,
+    # a language tag like "fr" to get the text in that language. Other keys
+    # are not sent. Returns the parsed response, `{ "customer" => {...} }`.
+    def get_customer_subscription_preferences(customer_id, options = {})
+      get_customer_resource(customer_id, "subscription_preferences", options, %i[id_type language])
+    end
+
+    # Lists the senders a person has opted out of, on every channel.
+    # customer_id is the person's `id` or `cio_id`. Returns the parsed
+    # response, `{ "optouts" => [{ "from" => ..., "channel" => "sms" }] }`.
+    def get_customer_optouts(customer_id)
+      get_customer_resource(customer_id, "optouts", {}, [])
+    end
+
     private
+
+    # Sends a GET to one of a person's resources, like "segments", with the
+    # options named in `allowed` as the query string.
+    def get_customer_resource(customer_id, resource, options, allowed)
+      valid = customer_id.is_a?(Integer) || (customer_id.is_a?(String) && !customer_id.strip.empty?)
+      raise ArgumentError, "customer_id must be a non-empty string or an integer" unless valid
+
+      deliver(with_query(customers_path(escape(customer_id), resource), options, allowed), nil, :get)
+    end
 
     def deliver(path, message, method = :post)
       response = @client.request(method, path, message)
@@ -445,6 +573,10 @@ module Customerio
 
     def broadcast_path(*segments)
       ["/v1/broadcasts", *segments].join("/")
+    end
+
+    def customers_path(*segments)
+      ["/v1/customers", *segments].join("/")
     end
   end
 end
