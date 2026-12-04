@@ -466,13 +466,31 @@ module Customerio
       get_customer_resource(customer_id, "optouts", {}, [])
     end
 
+    # Opts a person out of senders, or back in to them. customer_id is the
+    # person's `id` or `cio_id`. optouts is a non-empty Array with one Hash
+    # per sender and channel, like
+    # `[{ from: "+15551234567", optout: true, channel: "sms" }]`:
+    #   :from    - the sender, as #get_customer_optouts lists it
+    #   :optout  - true opts the person out of the sender, false opts them back in
+    #   :channel - "sms" or "whatsapp"; the API uses "sms" when it is left out
+    #
+    # The entries are sent as given and the API checks them: a blank :from or
+    # an unknown :channel is a 400, and a person who doesn't exist a 404. The
+    # API applies the change asynchronously, so a read right after may not
+    # show it yet. Returns nil, because the API answers 204 No Content.
+    def update_customer_optouts(customer_id, optouts)
+      validate_customer_id!(customer_id)
+      raise ArgumentError, "optouts must be a non-empty array" unless optouts.is_a?(Array) && !optouts.empty?
+
+      deliver(customers_path(escape(customer_id), "optouts"), { optouts: optouts }, :put)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
     # options named in `allowed` as the query string.
     def get_customer_resource(customer_id, resource, options, allowed)
-      valid = customer_id.is_a?(Integer) || (customer_id.is_a?(String) && !customer_id.strip.empty?)
-      raise ArgumentError, "customer_id must be a non-empty string or an integer" unless valid
+      validate_customer_id!(customer_id)
 
       deliver(with_query(customers_path(escape(customer_id), resource), options, allowed), nil, :get)
     end
@@ -481,6 +499,8 @@ module Customerio
       response = @client.request(method, path, message)
 
       case response
+      when Net::HTTPNoContent
+        nil
       when Net::HTTPSuccess
         JSON.parse(response.body)
       when Net::HTTPBadRequest
@@ -518,6 +538,11 @@ module Customerio
 
     def validate_hash!(value, name)
       raise ArgumentError, "#{name} must be a hash" unless value.is_a?(Hash)
+    end
+
+    def validate_customer_id!(customer_id)
+      valid = customer_id.is_a?(Integer) || (customer_id.is_a?(String) && !customer_id.strip.empty?)
+      raise ArgumentError, "customer_id must be a non-empty string or an integer" unless valid
     end
 
     def escape(value)

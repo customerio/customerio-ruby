@@ -658,6 +658,12 @@ rescue Customerio::InvalidResponse => e
 end
 ```
 
+To opt a person out of senders, or back in to them, call `update_customer_optouts(customer_id, optouts)` with one Hash per sender: `:from`, `:optout` (`true` to opt out, `false` to opt back in) and an optional `:channel`, `"sms"` (the default) or `"whatsapp"`. Here too `customer_id` is an `id` or a `cio_id`. It returns `nil`, and the change can take a moment to show in `get_customer_optouts`.
+
+```ruby
+client.update_customer_optouts("5", [{ from: "+15551234567", optout: true, channel: "sms" }])
+```
+
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.get_customer_attributes("5")`.
 
 ### Import data from a CSV
