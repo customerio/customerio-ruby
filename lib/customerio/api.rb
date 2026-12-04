@@ -1087,6 +1087,123 @@ module Customerio
       deliver(campaigns_path(campaign_id, "actions", action_id, "language", escape(language)), data, :put)
     end
 
+    # Lists the one-time sends (newsletters) in the workspace.
+    #
+    # options pages and sorts the list; each key is optional:
+    #   :start - the `next` cursor from the previous page
+    #   :limit - the most newsletters to return, up to 100
+    #   :sort  - "asc" for chronological order, "desc" for the newest first
+    #
+    # Other keys are not sent, nor are nil values. Returns the parsed
+    # response, `{ "newsletters" => [...], "next" => "..." }`.
+    def list_newsletters(options = {})
+      deliver(with_query(newsletters_path, options, %i[start limit sort]), nil, :get)
+    end
+
+    # Gets a one-time send (newsletter) by its numeric id. Returns the parsed
+    # response, `{ "newsletter" => {...} }`.
+    def get_newsletter(newsletter_id)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+
+      deliver(newsletters_path(newsletter_id), nil, :get)
+    end
+
+    # Lists the content variants of a newsletter: one per language, and one
+    # per message of an A/B test. Returns the parsed response,
+    # `{ "contents" => [...] }`.
+    def get_newsletter_contents(newsletter_id)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+
+      deliver(newsletters_path(newsletter_id, "contents"), nil, :get)
+    end
+
+    # Gets one content variant of a newsletter by the variant's numeric id.
+    # Returns the parsed response, `{ "content" => {...} }`.
+    def get_newsletter_content(newsletter_id, content_id)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_whole_number!(content_id, "content_id")
+
+      deliver(newsletters_path(newsletter_id, "contents", content_id), nil, :get)
+    end
+
+    # Gets the variant of a newsletter in one language, such as "fr". An
+    # empty string gets the default language. Returns the parsed response,
+    # `{ "content" => {...} }`; the API answers 400 when the newsletter has
+    # no variant in that language.
+    def get_newsletter_language(newsletter_id, language)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_language!(language)
+
+      deliver(newsletters_path(newsletter_id, "language", escape(language)), nil, :get)
+    end
+
+    # Gets the metrics of a newsletter over time, oldest first.
+    #
+    # options sets the window; each key is optional:
+    #   :period - "hours", "days", "weeks" or "months"
+    #   :steps  - how many periods to return
+    #
+    # Other keys are not sent. Returns the parsed response,
+    # `{ "metric" => { "series" => {...} } }`.
+    def get_newsletter_metrics(newsletter_id, options = {})
+      validate_whole_number!(newsletter_id, "newsletter_id")
+
+      deliver(with_query(newsletters_path(newsletter_id, "metrics"), options, %i[period steps]), nil, :get)
+    end
+
+    # Gets the link click metrics of a newsletter over time. options takes
+    # :period and :steps, like #get_newsletter_metrics, and :unique, true to
+    # count each person's clicks once. Other keys are not sent. Returns the
+    # parsed response, `{ "links" => [...] }`.
+    def get_newsletter_metrics_links(newsletter_id, options = {})
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      path = newsletters_path(newsletter_id, "metrics", "links")
+
+      deliver(with_query(path, options, %i[period steps unique]), nil, :get)
+    end
+
+    # Gets the metrics of one content variant of a newsletter over time.
+    # options takes :period and :steps, like #get_newsletter_metrics. Other
+    # keys are not sent. Returns the parsed response,
+    # `{ "metric" => { "series" => {...} } }`.
+    def get_newsletter_content_metrics(newsletter_id, content_id, options = {})
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_whole_number!(content_id, "content_id")
+      path = newsletters_path(newsletter_id, "contents", content_id, "metrics")
+
+      deliver(with_query(path, options, %i[period steps]), nil, :get)
+    end
+
+    # Gets the link click metrics of one content variant of a newsletter over
+    # time. options takes :period and :steps, like #get_newsletter_metrics.
+    # Other keys are not sent. Returns the parsed response, `{ "links" => [...] }`.
+    def get_newsletter_content_metrics_links(newsletter_id, content_id, options = {})
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_whole_number!(content_id, "content_id")
+      path = newsletters_path(newsletter_id, "contents", content_id, "metrics", "links")
+
+      deliver(with_query(path, options, %i[period steps]), nil, :get)
+    end
+
+    # Lists the messages a newsletter sent. Without :start_ts and :end_ts the
+    # API returns every message of the newsletter.
+    #
+    # options filters and pages the list; each key is optional:
+    #   :start                 - the `next` cursor from the previous page
+    #   :limit                 - the most messages to return
+    #   :metric                - only messages with this metric, like "delivered"
+    #   :start_ts, :end_ts     - only messages created in this window (Unix seconds)
+    #   :get_tracked_responses - true to include in-app survey responses
+    #
+    # Other keys are not sent, nor are nil values. Returns the parsed
+    # response, `{ "messages" => [...], "next" => "..." }`.
+    def get_newsletter_messages(newsletter_id, options = {})
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      query = %i[start limit metric start_ts end_ts get_tracked_responses]
+
+      deliver(with_query(newsletters_path(newsletter_id, "messages"), options, query), nil, :get)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -1260,6 +1377,10 @@ module Customerio
 
     def campaigns_path(*segments)
       ["/v1/campaigns", *segments].join("/")
+    end
+
+    def newsletters_path(*segments)
+      ["/v1/newsletters", *segments].join("/")
     end
   end
 end
