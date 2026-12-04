@@ -634,7 +634,7 @@ You can look up your API-triggered broadcasts, their triggers, messages and metr
 * `get_broadcast(broadcast_id)`: one broadcast.
 * `get_broadcast_triggers(broadcast_id, options = {})`: the times the broadcast was triggered, newest first, 10 at a time. `options` takes `:limit` and `:start`, a trigger id: only older triggers are returned, so pass the last id of the previous page. Stop when that last id is 1: a `:start` of 1 returns the newest page again, so following it loops forever.
 * `get_broadcast_trigger_status(broadcast_id, trigger_id)`: one trigger: when it was created, scheduled, processed or canceled.
-* `get_broadcast_trigger_errors(broadcast_id, trigger_id, options = {})`: the errors a trigger produced, such as problems in its audience or data file, each a String like `"line 2: ..."`. `options` takes `:start` (the `next` value from the previous page) and `:limit`.
+* `get_broadcast_trigger_errors(broadcast_id, trigger_id, options = {})`: the errors a trigger produced, such as problems in its audience or data file, each a String like `"line 2: ..."`. `options` takes `:start` (the `next` value from the previous page) and `:limit`. Stop when `next` is 0 or `errors` is empty: a `:start` of 0 returns the first page again, so following `next` loops forever.
 * `get_broadcast_actions(broadcast_id, options = {})`: the broadcast's actions, one per language variant of each message, 10 at a time. `options` takes `:start` (the `next` cursor from the previous page), `:limit` and `:sort` (`"desc"` for the newest first).
 * `get_broadcast_action(broadcast_id, action_id)`: one action.
 * `get_broadcast_action_language(broadcast_id, action_id, language)`: an action's translation in one language.

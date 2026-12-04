@@ -337,6 +337,9 @@ module Customerio
     #   :start - the `next` value from the previous page
     #   :limit - the most errors to return
     #
+    # Stop when `next` is 0 or `errors` is empty: a `:start` of 0 returns
+    # the first page again, so following `next` blindly loops forever.
+    #
     # Other keys are not sent. Returns the parsed response,
     # `{ "errors" => [...], "next" => ... }`.
     def get_broadcast_trigger_errors(broadcast_id, trigger_id, options = {})
