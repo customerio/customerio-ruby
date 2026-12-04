@@ -697,15 +697,17 @@ client.update_customer_optouts("5", [{ from: "+15551234567", optout: true, chann
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.get_customer_attributes("5")`.
 
-### Look up segments
+### Look up and manage segments
 
-You can list your segments and read one segment's details and size using the `APIClient`. A `segment_id` is the segment's numeric id, as an Integer or a String of digits.
+You can list your segments and read one segment's details, size, members and what uses it with the `APIClient`. A `segment_id` is the segment's numeric id, as an Integer or a String of digits.
 
 * `list_segments`: every segment in the workspace.
 * `get_segment(segment_id)`: one segment, like its name, type and state.
 * `get_segment_customer_count(segment_id)`: how many people are in the segment.
+* `get_segment_membership(segment_id, options = {})`: the people in the segment, 1000 at a time. `options` takes `:start` (the `next` cursor from the previous page; an empty `next` means the last page) and `:limit`, up to 30000. A page with nobody on it has `nil` for `ids` and `identifiers`.
+* `get_segment_used_by(segment_id)`: the ids of the automations (`campaigns`) and one-time sends (`sent_newsletters`, `draft_newsletters`) that use the segment.
 
-Each call returns the parsed response.
+Each call returns the parsed response, and other `options` keys are not sent.
 
 ```ruby
 require "customerio"
@@ -717,9 +719,20 @@ begin
   puts segment["id"], segment["name"]
 
   puts client.get_segment_customer_count(segment["id"])["count"]
+
+  page = client.get_segment_membership(segment["id"], limit: 100)
+  people = page["identifiers"] || []
+  puts people.length, page["next"]
 rescue Customerio::InvalidResponse => e
   puts e.code, e.message
 end
+```
+
+To create an empty manual segment, call `create_segment(name, description = nil)`; it returns `{ "segment" => {...} }` with the new segment's `id`. Add people to it with the Track client's `add_customers_to_segment` (see [Add or remove people in a manual segment](#add-or-remove-people-in-a-manual-segment)). `delete_segment(segment_id)` deletes a manual segment and returns `nil`. Data-driven and snapshot segments can't be created or deleted this way, and the API refuses to delete a segment that another segment, an automation, an unsent one-time send or a SQL import still uses.
+
+```ruby
+segment_id = client.create_segment("VIPs", "Top buyers")["segment"]["id"]
+client.delete_segment(segment_id)
 ```
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_segments`.
