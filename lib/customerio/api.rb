@@ -766,6 +766,48 @@ module Customerio
       deliver(messages_path(escape(message_id), "archived_message"), nil, :get)
     end
 
+    # Lists the snippets in the workspace: pieces of reusable content, like a
+    # common footer for your emails. Each snippet has its `name`, `value` and
+    # `updated_at` (Unix seconds). Returns the parsed response,
+    # `{ "snippets" => [...] }`.
+    def list_snippets
+      deliver(snippets_path, nil, :get)
+    end
+
+    # Creates a snippet. name is the snippet's unique name and value its
+    # content, in plain text or Liquid; both are non-empty Strings, and the
+    # API trims leading and trailing whitespace from them. The API answers
+    # 422 when a snippet with that name already exists, or when the Liquid in
+    # value doesn't validate. Returns the parsed response,
+    # `{ "snippet" => {...} }`.
+    def create_snippet(name, value)
+      validate_non_empty_string!(name, "name")
+      validate_non_empty_string!(value, "value")
+
+      deliver(snippets_path, { name: name, value: value })
+    end
+
+    # Creates or updates the snippet with that name: a new snippet when no
+    # snippet has the name, otherwise the existing snippet gets the new value.
+    # Takes name and value like #create_snippet. Returns the parsed response,
+    # `{ "snippet" => {...} }`.
+    def update_snippet(name, value)
+      validate_non_empty_string!(name, "name")
+      validate_non_empty_string!(value, "value")
+
+      deliver(snippets_path, { name: name, value: value }, :put)
+    end
+
+    # Deletes a snippet by its name. Only a snippet that is not in use can be
+    # deleted: the API answers 400 for a snippet that is in use, and 404 for
+    # one that doesn't exist. Returns nil, because the API answers 204 No
+    # Content.
+    def delete_snippet(name)
+      validate_non_empty_string!(name, "name")
+
+      deliver(snippets_path(escape(name)), nil, :delete)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -838,8 +880,12 @@ module Customerio
     end
 
     def validate_message_id!(message_id)
-      valid = message_id.is_a?(String) && !message_id.strip.empty?
-      raise ArgumentError, "message_id must be a non-empty string" unless valid
+      validate_non_empty_string!(message_id, "message_id")
+    end
+
+    def validate_non_empty_string!(value, name)
+      valid = value.is_a?(String) && !value.strip.empty?
+      raise ArgumentError, "#{name} must be a non-empty string" unless valid
     end
 
     def escape(value)
@@ -923,6 +969,10 @@ module Customerio
 
     def messages_path(*segments)
       ["/v1/messages", *segments].join("/")
+    end
+
+    def snippets_path(*segments)
+      ["/v1/snippets", *segments].join("/")
     end
   end
 end

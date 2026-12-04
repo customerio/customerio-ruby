@@ -3413,4 +3413,187 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "snippets" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:snippet) { { name: "footer", value: "<p>{{ customer.first_name }}, thanks for reading</p>", updated_at: 1582500000 } }
+
+    describe "#list_snippets" do
+      it "sends a GET request to the snippets path" do
+        body = { snippets: [snippet] }
+
+        stub = stub_request(:get, api_uri('/v1/snippets'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_snippets).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/snippets'))
+          .to_return(status: 200, body: { snippets: [] }.to_json, headers: {})
+
+        client.list_snippets
+
+        expect(
+          a_request(:get, api_uri('/v1/snippets')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "handles other failures (5xx)" do
+        stub_request(:get, api_uri('/v1/snippets'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_snippets }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#create_snippet" do
+      it "sends a POST request with the name and value at the top level" do
+        stub = stub_request(:post, api_uri('/v1/snippets'))
+          .with(headers: request_headers, body: json(name: snippet[:name], value: snippet[:value]))
+          .to_return(status: 200, body: { snippet: snippet }.to_json, headers: {})
+
+        expect(client.create_snippet(snippet[:name], snippet[:value])).to eq(JSON.parse({ snippet: snippet }.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the name or value is not a non-empty string" do
+        [nil, "", "  ", 4, :footer].each do |bad|
+          expect {
+            client.create_snippet(bad, "value")
+          }.to raise_error(ArgumentError, "name must be a non-empty string")
+
+          expect {
+            client.create_snippet("footer", bad)
+          }.to raise_error(ArgumentError, "value must be a non-empty string")
+        end
+      end
+
+      it "handles a refused create (422)" do
+        refusal = { detail: "A snippet with that name already exists", source: { pointer: "/name" }, status: "422" }
+        body = { errors: [refusal] }.to_json
+        stub_request(:post, api_uri('/v1/snippets'))
+          .to_return(status: 422, body: body, headers: {})
+
+        expect { client.create_snippet("footer", "value") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq(body)
+            expect(error.code).to eq("422")
+          }
+        )
+      end
+    end
+
+    describe "#update_snippet" do
+      it "sends a PUT request with the name and value at the top level" do
+        stub = stub_request(:put, api_uri('/v1/snippets'))
+          .with(headers: request_headers, body: json(name: snippet[:name], value: snippet[:value]))
+          .to_return(status: 200, body: { snippet: snippet }.to_json, headers: {})
+
+        expect(client.update_snippet(snippet[:name], snippet[:value])).to eq(JSON.parse({ snippet: snippet }.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the name or value is not a non-empty string" do
+        [nil, "", "  ", 4, :footer].each do |bad|
+          expect {
+            client.update_snippet(bad, "value")
+          }.to raise_error(ArgumentError, "name must be a non-empty string")
+
+          expect {
+            client.update_snippet("footer", bad)
+          }.to raise_error(ArgumentError, "value must be a non-empty string")
+        end
+      end
+
+      it "handles bad requests (400)" do
+        stub_request(:put, api_uri('/v1/snippets'))
+          .to_return(status: 400, body: "malformed request", headers: {})
+
+        expect { client.update_snippet("footer", "value") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("malformed request")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#delete_snippet" do
+      it "sends a DELETE request to the snippet path and returns nil on 204" do
+        stub = stub_request(:delete, api_uri('/v1/snippets/footer'))
+          .with(headers: get_request_headers)
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.delete_snippet("footer")).to be_nil
+        expect(stub).to have_been_requested
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:delete, api_uri('/v1/snippets/footer'))
+          .to_return(status: 204, body: "", headers: {})
+
+        client.delete_snippet("footer")
+
+        expect(
+          a_request(:delete, api_uri('/v1/snippets/footer')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "escapes the name in the path" do
+        stub = stub_request(:delete, api_uri('/v1/snippets/order%20footer%2Fv2%3F'))
+          .to_return(status: 204, body: "", headers: {})
+
+        client.delete_snippet("order footer/v2?")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the name is not a non-empty string" do
+        [nil, "", "  ", 4, :footer].each do |bad|
+          expect {
+            client.delete_snippet(bad)
+          }.to raise_error(ArgumentError, "name must be a non-empty string")
+        end
+      end
+
+      it "handles a snippet in use (400)" do
+        body = { errors: [{ detail: "unable to delete snippet in use", status: "400" }] }.to_json
+        stub_request(:delete, api_uri('/v1/snippets/footer'))
+          .to_return(status: 400, body: body, headers: {})
+
+        expect { client.delete_snippet("footer") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("unable to delete snippet in use")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+
+      it "handles a missing snippet (404)" do
+        stub_request(:delete, api_uri('/v1/snippets/footer'))
+          .to_return(status: 404, body: "Not Found", headers: {})
+
+        expect { client.delete_snippet("footer") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+  end
 end
