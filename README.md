@@ -582,6 +582,44 @@ You can target the broadcast audience in several ways. Only one audience option 
 
 If you omit the audience option, the broadcast uses its default audience configured in the UI.
 
+### Read broadcasts and their metrics
+
+You can look up your API-triggered broadcasts, their messages and their metrics using the `APIClient`. Ids are the numeric ids of the broadcast and of its actions, as an Integer or a String of digits. A `language` is a code like `"fr"`; an empty string means the default language.
+
+* `list_broadcasts`: every API-triggered broadcast in the workspace.
+* `get_broadcast(broadcast_id)`: one broadcast.
+* `get_broadcast_triggers(broadcast_id, options = {})`: the times the broadcast was triggered, newest first, 10 at a time. `options` takes `:limit` and `:start`, a trigger id: only older triggers are returned, so pass the last id of the previous page. Stop when that last id is 1: a `:start` of 1 returns the newest page again, so following it loops forever.
+* `get_broadcast_actions(broadcast_id, options = {})`: the broadcast's actions, one per language variant of each message, 10 at a time. `options` takes `:start` (the `next` cursor from the previous page), `:limit` and `:sort` (`"desc"` for the newest first).
+* `get_broadcast_action(broadcast_id, action_id)`: one action.
+* `get_broadcast_action_language(broadcast_id, action_id, language)`: an action's translation in one language.
+* `get_broadcast_messages(broadcast_id, options = {})`: the messages the broadcast sent. `options` takes `:start` (the `next` cursor from the previous page), `:limit`, `:metric`, `:type` (a channel, like `"email"`), `:start_ts`, `:end_ts` and `:get_tracked_responses`.
+* `get_broadcast_metrics(broadcast_id, options = {})`: delivery metrics over time. `options` takes `:period` (`"hours"`, `"days"`, `"weeks"` or `"months"`), `:steps` and `:type`.
+* `get_broadcast_metrics_links(broadcast_id, options = {})`: link clicks over time. `options` takes `:period`, `:steps` and `:unique`, `true` to count each person's clicks once.
+* `get_broadcast_action_metrics(broadcast_id, action_id, options = {})` and `get_broadcast_action_metrics_links(broadcast_id, action_id, options = {})`: the same for one action. They take `:period` and `:steps`, and the link metrics also take `:unique`; the channel comes from the action.
+
+Each call returns the parsed response, and other `options` keys are not sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  broadcast = client.list_broadcasts["broadcasts"].first
+  puts broadcast["id"], broadcast["name"]
+
+  metrics = client.get_broadcast_metrics(broadcast["id"], period: "days", steps: 7)
+  puts metrics["metric"]["series"]
+
+  page = client.get_broadcast_messages(broadcast["id"], limit: 10, type: "email")
+  puts page["messages"].length, page["next"]
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_broadcasts`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:
