@@ -507,6 +507,58 @@ module Customerio
       deliver(segments_path(segment_id, "customer_count"), nil, :get)
     end
 
+    # Lists the people in a segment. The API returns 1000 at a time unless
+    # you set :limit.
+    #
+    # options pages the list; each key is optional:
+    #   :start - the `next` cursor from the previous page
+    #   :limit - the most people to return, up to 30000
+    #
+    # An empty `next` means there are no more pages, and a page with nobody
+    # on it has nil `ids` and `identifiers`. Other keys are not sent.
+    # Returns the parsed response,
+    # `{ "segment_id" => ..., "ids" => [...], "identifiers" => [...], "next" => "..." }`.
+    def get_segment_membership(segment_id, options = {})
+      validate_whole_number!(segment_id, "segment_id")
+
+      deliver(with_query(segments_path(segment_id, "membership"), options, %i[start limit]), nil, :get)
+    end
+
+    # Lists what uses a segment: the ids of the automations (`campaigns`) and
+    # of the sent and draft one-time sends (`sent_newsletters`,
+    # `draft_newsletters`) that reference it. Returns the parsed response,
+    # `{ "used_by" => { "segment_id" => ..., "campaigns" => [...], ... } }`.
+    def get_segment_used_by(segment_id)
+      validate_whole_number!(segment_id, "segment_id")
+
+      deliver(segments_path(segment_id, "used_by"), nil, :get)
+    end
+
+    # Creates an empty manual segment. name is a non-empty String; description
+    # is an optional String, left out when nil. Add people to the segment with
+    # Client#add_customers_to_segment. Data-driven segments can't be created
+    # this way. Returns the parsed response, `{ "segment" => {...} }`, with the
+    # new segment's numeric `id`.
+    def create_segment(name, description = nil)
+      raise ArgumentError, "name must be a non-empty string" unless name.is_a?(String) && !name.empty?
+
+      segment = { name: name }
+      segment[:description] = description unless description.nil?
+
+      deliver(segments_path, { segment: segment })
+    end
+
+    # Deletes a manual segment by its numeric id. The API refuses (422) to
+    # delete a data-driven or snapshot segment, or a manual segment that
+    # another segment, an automation, an unsent one-time send or a SQL import
+    # uses; #get_segment_used_by lists the automations and one-time sends.
+    # Returns nil, because the API answers 204 No Content.
+    def delete_segment(segment_id)
+      validate_whole_number!(segment_id, "segment_id")
+
+      deliver(segments_path(segment_id), nil, :delete)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
