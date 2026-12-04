@@ -3094,4 +3094,111 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "activities" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    describe "#list_activities" do
+      let(:body) do
+        {
+          activities: [
+            {
+              id: "01AB", type: "event", name: "purchase", timestamp: 1520467200,
+              customer_id: "5", customer_identifiers: { id: "5", cio_id: "a3000001" }, data: {},
+            },
+          ],
+          next: "MTIz",
+        }
+      end
+
+      it "sends a GET request to the activities path with no query string" do
+        stub = stub_request(:get, api_uri('/v1/activities'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_activities).to eq(JSON.parse(body.to_json))
+        expect(client.list_activities({})).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/activities'))
+          .to_return(status: 200, body: { activities: [], next: "" }.to_json, headers: {})
+
+        client.list_activities
+        expect(
+          a_request(:get, api_uri('/v1/activities')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "sends every filter it knows as a query string" do
+        stub = stub_request(:get, api_uri('/v1/activities'))
+          .with(
+            headers: get_request_headers,
+            query: {
+              start: "MTIz", limit: "2", type: "event", name: "purchase", deleted: "true",
+              customer_id: "person+1@example.com", id_type: "email",
+            },
+          )
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.list_activities(
+          start: "MTIz", limit: 2, type: "event", name: "purchase", deleted: true,
+          customer_id: "person+1@example.com", id_type: "email",
+        )
+
+        expect(stub).to have_been_requested
+      end
+
+      it "escapes the customer id in the query string" do
+        stub = stub_request(:get, api_uri('/v1/activities?customer_id=person%2B1%40example.com&id_type=email'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.list_activities(customer_id: "person+1@example.com", id_type: "email")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "sends deleted false as false, and an Integer customer id as given" do
+        stub = stub_request(:get, api_uri('/v1/activities'))
+          .with(query: { deleted: "false", customer_id: "5" })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.list_activities(deleted: false, customer_id: 5)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "leaves out options that are nil and keys it doesn't know" do
+        stub = stub_request(:get, api_uri('/v1/activities?limit=10'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.list_activities(start: nil, limit: 10, sort: "asc", object_type_id: 1, "type" => "event")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when options is not a hash" do
+        expect {
+          client.list_activities("type=event")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        stub_request(:get, api_uri('/v1/activities?name=purchase'))
+          .to_return(status: 400, body: { meta: { error: "invalid name" } }.to_json, headers: {})
+
+        expect { client.list_activities(name: "purchase") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("invalid name")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+  end
 end
