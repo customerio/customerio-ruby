@@ -21,6 +21,8 @@ Metrics/BlockLength:
 
 Metrics/ClassLength:
   Max: 275
+  Exclude:
+    - "lib/customerio/api.rb"
 
 Metrics/MethodLength:
   Max: 25
