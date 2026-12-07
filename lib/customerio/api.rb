@@ -1386,6 +1386,120 @@ module Customerio
       deliver(newsletters_path(newsletter_id, "schedule"), data)
     end
 
+    # Lists the collections in the workspace: tables of data, like a product
+    # catalog, that messages can use. Each collection has its numeric `id`,
+    # `name`, `schema`, `rows` and `bytes`; its rows are read with
+    # #get_collection_content. Returns the parsed response,
+    # `{ "collections" => [...] }`, where `collections` is nil when there are
+    # none.
+    def list_collections
+      deliver(collections_path, nil, :get)
+    end
+
+    # Gets a collection by its numeric id: its `name`, `schema`, row count
+    # and size, without its rows. Returns the parsed response,
+    # `{ "collection" => {...} }`.
+    def get_collection(collection_id)
+      validate_whole_number!(collection_id, "collection_id")
+
+      deliver(collections_path(collection_id), nil, :get)
+    end
+
+    # Gets a collection's rows.
+    #
+    # Without options it reads the whole collection, which the API answers as
+    # JSON Lines, one row per line. This returns those rows as an Array of
+    # Hashes, `[]` for a collection with no rows. The API answers 400 when
+    # the collection is too large to return whole; page through it instead.
+    #
+    # options reads some of the rows; each key is optional:
+    #   :keys   - an Array of the keys of the rows to read, as Strings; the
+    #             collection needs a key field. Rows come back in the order of
+    #             :keys, and keys that match no row are left out. Each key is
+    #             sent as its own `keys` parameter, so a key may hold a comma
+    #             when you pass more than one. With :keys the API ignores
+    #             :cursor and :limit.
+    #   :cursor - the `next_cursor` from the previous page; leave it out to
+    #             read the first page
+    #   :limit  - the most rows in a page, 1 to 1000 (the default); a page
+    #             holds up to 4 MB of rows, so it can hold fewer
+    #
+    # With any of them it returns the parsed response,
+    # `{ "rows" => [...], "next_cursor" => "..." }`, where `next_cursor` is
+    # absent on the last page and on reads by key. The API answers 409 when
+    # the collection's rows were replaced since the cursor was read (start
+    # again without one), and 422 for :keys when the collection has no key
+    # field. Other keys are not sent, nor are nil values.
+    def get_collection_content(collection_id, options = {})
+      validate_whole_number!(collection_id, "collection_id")
+      validate_hash!(options, "options")
+      keys = options[:keys]
+      unless keys.nil? || (keys.is_a?(Array) && !keys.empty? && keys.all? { |key| key.is_a?(String) && !key.empty? })
+        raise ArgumentError, "keys must be a non-empty array of non-empty strings"
+      end
+
+      allowed = %i[keys cursor limit]
+      path = with_query(collections_path(collection_id, "content"), options, allowed)
+      deliver(path, nil, :get, json_lines: options.slice(*allowed).compact.empty?)
+    end
+
+    # Gets the result of a write to a collection: its `state` and, when it
+    # failed, why. write_id is the write's `id`, a String, as returned when
+    # the write was submitted. Each result is kept for 24 hours; the API
+    # answers 404 after that, or for an id it doesn't know. Returns the
+    # parsed response, `{ "write" => {...} }`.
+    def get_collection_write(collection_id, write_id)
+      validate_whole_number!(collection_id, "collection_id")
+      validate_non_empty_string!(write_id, "write_id")
+
+      deliver(collections_path(collection_id, "writes", escape(write_id)), nil, :get)
+    end
+
+    # Gets a collection's sync: the collection source and folder it loads
+    # files from, its schedule, its `state`, the last file it loaded and the
+    # last error. The API answers 404 when the collection has no sync.
+    # Returns the parsed response, `{ "sync" => {...} }`.
+    def get_collection_sync(collection_id)
+      validate_whole_number!(collection_id, "collection_id")
+
+      deliver(collections_path(collection_id, "sync"), nil, :get)
+    end
+
+    # Lists the rows of a collection's synced files that couldn't be loaded,
+    # sorted by file and then by row. Rejected rows are kept for 90 days. The
+    # API answers 404 when the collection has no sync.
+    #
+    # options pages the list; each key is optional:
+    #   :cursor - the `next_cursor` from the previous page; leave it out to
+    #             read the first page
+    #   :limit  - the most rows in a page, 1 to 1000 (default 100)
+    #
+    # Other keys are not sent, nor are nil values. Returns the parsed
+    # response, `{ "rejects" => [...], "next_cursor" => "..." }`, where
+    # `next_cursor` is absent on the last page.
+    def get_collection_sync_rejects(collection_id, options = {})
+      validate_whole_number!(collection_id, "collection_id")
+
+      deliver(with_query(collections_path(collection_id, "sync", "rejects"), options, %i[cursor limit]), nil, :get)
+    end
+
+    # Lists the collection sources in the workspace: buckets in Amazon S3,
+    # Google Cloud Storage or Azure Blob Storage connected to load collection
+    # rows from. A source's credentials are never returned. Returns the
+    # parsed response, `{ "sources" => [...] }`.
+    def list_collection_sources
+      deliver(collections_path("sources"), nil, :get)
+    end
+
+    # Gets a collection source by its `id`, a String, without its
+    # credentials. The API answers 404 when the workspace has no source with
+    # that id. Returns the parsed response, `{ "source" => {...} }`.
+    def get_collection_source(source_id)
+      validate_non_empty_string!(source_id, "source_id")
+
+      deliver(collections_path("sources", escape(source_id)), nil, :get)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -1407,19 +1521,28 @@ module Customerio
       deliver(with_query(path, options, allowed), nil, :get)
     end
 
-    def deliver(path, message, method = :post)
+    # Sends a request and returns the parsed response. With json_lines, a
+    # successful body is JSON Lines, one JSON value per line, and comes back
+    # as an Array of them.
+    def deliver(path, message, method = :post, json_lines: false)
       response = @client.request(method, path, message)
 
       case response
       when Net::HTTPNoContent
         nil
       when Net::HTTPSuccess
-        JSON.parse(response.body)
+        json_lines ? parse_json_lines(response.body) : JSON.parse(response.body)
       when Net::HTTPBadRequest
         raise InvalidResponse.new(response.code, bad_request_reason(response.body), response)
       else
         raise InvalidResponse.new(response.code, response.body, response)
       end
+    end
+
+    # Parses a JSON Lines body into an Array, skipping blank lines. The API
+    # answers `null` for a collection with no rows, which gives `[]`.
+    def parse_json_lines(body)
+      body.to_s.each_line.reject { |line| line.strip.empty? }.map { |line| JSON.parse(line) }.compact
     end
 
     # The send calls answer a 400 with `{"meta":{"error":…}}` and the imports
@@ -1563,6 +1686,10 @@ module Customerio
 
     def newsletters_path(*segments)
       ["/v1/newsletters", *segments].join("/")
+    end
+
+    def collections_path(*segments)
+      ["/v1/collections", *segments].join("/")
     end
   end
 end
