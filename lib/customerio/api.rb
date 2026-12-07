@@ -1717,7 +1717,9 @@ module Customerio
     # Uploads a file to the asset library, as multipart/form-data. file is a
     # Hash:
     #   :data             - the file's bytes, a String (read it with
-    #                       File.binread) or an IO to read them from; required
+    #                       File.binread) or an IO to read them from; required.
+    #                       An IO is switched to binary mode and read from its
+    #                       current position; it is not rewound or closed.
     #   :filename         - the file's name, like "logo.png"; a non-empty
     #                       String, required. It is the asset's name unless
     #                       you send :name.
@@ -1964,7 +1966,12 @@ module Customerio
     # Builds the multipart file part of #create_asset from its file Hash.
     def asset_file_part(file)
       data = hash_value(file, :data)
-      data = data.read if data.respond_to?(:read)
+      if data.respond_to?(:read)
+        # Binary mode, so an IO opened in text mode or with an internal
+        # encoding hands over the file's bytes, not transcoded text.
+        data.binmode if data.respond_to?(:binmode)
+        data = data.read
+      end
       raise ArgumentError, "data must be a string or an IO" unless data.is_a?(String)
 
       filename = hash_value(file, :filename)

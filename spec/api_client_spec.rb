@@ -7012,6 +7012,53 @@ describe Customerio::APIClient do
         ).to have_been_made
       end
 
+      it "reads an IO in binary mode, so a transcoding encoding doesn't change the bytes" do
+        stub_request(:post, api_uri('/v1/assets/files'))
+          .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
+
+        bytes = (0x80..0xFF).to_a.pack("C*")
+        file = Tempfile.new(["asset", ".png"])
+        file.binmode
+        file.write(bytes)
+        file.close
+
+        sent = nil
+        allow(client.instance_variable_get(:@client)).to receive(:request_multipart).and_wrap_original do |original, *args|
+          sent = args[2].first[1]
+          original.call(*args)
+        end
+
+        File.open(file.path, "r:ISO-8859-1:UTF-8") do |io|
+          client.create_asset(data: io, filename: "logo.png")
+        end
+
+        expect(sent.encoding).to eq(Encoding::BINARY)
+        expect(sent.bytesize).to eq(128)
+        expect(sent).to eq(bytes)
+        expect(
+          a_request(:post, api_uri('/v1/assets/files')).with { |request|
+            multipart_parts(request)["file"][:value] == bytes
+          }
+        ).to have_been_made
+      ensure
+        file&.unlink
+      end
+
+      it "reads an IO from its current position" do
+        stub_request(:post, api_uri('/v1/assets/files'))
+          .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
+
+        io = StringIO.new("skip" + png)
+        io.read(4)
+        client.create_asset(data: io, filename: "logo.png")
+
+        expect(
+          a_request(:post, api_uri('/v1/assets/files')).with { |request|
+            multipart_parts(request)["file"][:value] == png
+          }
+        ).to have_been_made
+      end
+
       it "escapes quotes and line breaks in the filename" do
         stub_request(:post, api_uri('/v1/assets/files'))
           .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
