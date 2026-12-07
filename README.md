@@ -1259,6 +1259,50 @@ A device import only adds devices to people who already exist. It skips rows for
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.create_import(request)`.
 
+### Send data to the Pipelines API
+
+`Customerio::PipelinesClient` sends Segment-compatible identify, track, page, screen, group and alias calls to the [Pipelines API](https://docs.customer.io/integrations/api/cdp/), one per request or several in a batch. It sends one HTTP request per call, with no queue or background flush.
+
+Create it with the secret key (`sk_…`) that Customer.io creates when you [set up the Customer.io API integration](https://docs.customer.io/integrations/data-in/connections/http-api/). A key created without a source is refused by the Pipelines API until you [attach a source](https://docs.customer.io/accounts/settings/managing-credentials/#associate-an-existing-key-with-an-integration-source). The region comes from the key, and `Customerio::Regions::US` or `Customerio::Regions::EU` disagreeing with it raises `ArgumentError`. A legacy Pipelines source write key also works; it defaults to `Customerio::Regions::US` unless you pass `region:`.
+
+```ruby
+cdp = Customerio::PipelinesClient.new(ENV["CIO_API_KEY"])
+
+# A legacy write key, in the EU
+cdp = Customerio::PipelinesClient.new("YOUR WRITE KEY", region: Customerio::Regions::EU)
+```
+
+Options:
+
+* `region`: `Customerio::Regions::US` or `Customerio::Regions::EU`. A custom `Customerio::Regions::Region` needs `url`.
+* `url`: overrides the region's host (`https://cdp.customer.io` or `https://cdp-eu.customer.io`), like a proxy. With a `pk_` or `sk_` key it must start with `https://`.
+* `strict_mode`: when `true`, sends `X-Strict-Mode: 1` so the API validates each call and answers with an HTTP error instead of accepting and dropping a bad one.
+* `default_context`: a Hash merged under every call's `context`, like `{ ip: "203.0.113.1", locale: "en-US" }`. The call's own `context` wins.
+* `timeout`: HTTP timeout in seconds. Defaults to 10.
+
+Payloads are Hashes with the API's camelCase field names (`userId`, `anonymousId`, `groupId`, `previousId`, `messageId`), unlike the rest of this gem. Each call gets a `messageId` (a UUID), a `timestamp` (now, in ISO 8601) and `context.library` when you leave them out; values you pass win, so you can set your own `messageId` or backfill with a past `timestamp`.
+
+* `identify(payload)`: add or update a person and their `traits`. Needs `userId` or `anonymousId`.
+* `track(payload)`: record an `event` with optional `properties`. Needs `userId` or `anonymousId`, and `event`.
+* `page(payload)` and `screen(payload)`: record a page or screen view, with optional `name`, `category` and `properties`. Need `userId` or `anonymousId`.
+* `group(payload)`: associate a person with the group or object `groupId`, with optional `traits`. Needs `userId` or `anonymousId`, and `groupId`.
+* `alias(payload)`: merge the identity `previousId` into `userId`. Needs both.
+* `batch(items)`: send up to 500KB of calls in one request. Each item is a payload with a `type` of `"identify"`, `"track"`, `"page"`, `"screen"`, `"group"` or `"alias"`.
+
+Each method returns the parsed JSON response and raises `Customerio::InvalidResponse` on a non-2xx answer.
+
+```ruby
+cdp.identify(userId: "42", traits: { email: "customer@example.com", plan: "pro" })
+cdp.track(userId: "42", event: "Order Completed", properties: { price: 23.45 })
+cdp.group(userId: "42", groupId: "acme-co", traits: { plan: "enterprise" })
+cdp.alias(userId: "42", previousId: "anon-abc-123")
+
+cdp.batch([
+  { type: "identify", userId: "42", traits: { plan: "pro" } },
+  { type: "track", userId: "42", event: "Subscribed", properties: { plan: "pro" } }
+])
+```
+
 ## Contributing
 
 1. Fork it
