@@ -7777,4 +7777,332 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "esp suppressions" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:suppression) { { created: 1650895738, email: "bounced.person@example.com", reason: "Uploaded manually via api.customer.io", status: "550" } }
+
+    describe "#search_suppression" do
+      it "sends a GET request to the search path with the address escaped" do
+        body = { category: "bounces", suppressions: [suppression] }
+
+        stub = stub_request(:get, api_uri('/v1/esp/search_suppression/bounced.person%40example.com'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.search_suppression("bounced.person@example.com")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends no body, no Content-Type and no query string" do
+        stub_request(:get, api_uri('/v1/esp/search_suppression/a%40example.com'))
+          .to_return(status: 200, body: { suppressions: nil }.to_json, headers: {})
+
+        expect(client.search_suppression("a@example.com")).to eq("suppressions" => nil)
+
+        expect(
+          a_request(:get, api_uri('/v1/esp/search_suppression/a%40example.com')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type") && request.uri.query.nil?
+          }
+        ).to have_been_made
+      end
+
+      it "escapes characters that would change the path" do
+        stub = stub_request(:get, api_uri('/v1/esp/search_suppression/a%2B1%2F..%3Fb%20c%23d%40example.com'))
+          .to_return(status: 200, body: { suppressions: nil }.to_json, headers: {})
+
+        client.search_suppression("a+1/..?b c#d@example.com")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error without a request when the email is empty" do
+        [nil, "", "  ", 5, :email].each do |email|
+          expect {
+            client.search_suppression(email)
+          }.to raise_error(ArgumentError, "email must be a non-empty string")
+        end
+
+        expect(a_request(:any, /esp/)).not_to have_been_made
+      end
+
+      it "handles failures (5xx)" do
+        stub_request(:get, api_uri('/v1/esp/search_suppression/a%40example.com'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.search_suppression("a@example.com") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#list_suppressions" do
+      it "sends a GET request to the type's path with no query string" do
+        body = { category: "spam_reports", suppressions: [suppression.merge(reason: "", status: "")] }
+
+        stub = stub_request(:get, api_uri('/v1/esp/suppression/spam_reports'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_suppressions("spam_reports")).to eq(JSON.parse(body.to_json))
+        expect(client.list_suppressions("spam_reports", {})).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/esp/suppression/blocks'))
+          .to_return(status: 200, body: { suppressions: nil }.to_json, headers: {})
+
+        expect(client.list_suppressions("blocks")).to eq("suppressions" => nil)
+
+        expect(
+          a_request(:get, api_uri('/v1/esp/suppression/blocks')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "sends limit, offset and domain as a query string, drops other keys and nil values" do
+        stub = stub_request(:get, api_uri('/v1/esp/suppression/bounces'))
+          .with(headers: get_request_headers, query: { limit: "2", offset: "4", domain: "mail.example.com" })
+          .to_return(status: 200, body: { category: "bounces", suppressions: [suppression] }.to_json, headers: {})
+
+        client.list_suppressions("bounces", limit: 2, offset: 4, domain: "mail.example.com", email: "a@example.com")
+        client.list_suppressions("bounces", limit: 2, offset: 4, domain: "mail.example.com", start: nil)
+
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "escapes the suppression type" do
+        stub = stub_request(:get, api_uri('/v1/esp/suppression/a%2F..%3Fb'))
+          .to_return(status: 400, body: { meta: { error: "invalid type" } }.to_json, headers: {})
+
+        expect { client.list_suppressions("a/..?b") }.to raise_error(Customerio::InvalidResponse)
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error without a request when the suppression type is empty" do
+        [nil, "", "  ", 1, :bounces].each do |suppression_type|
+          expect {
+            client.list_suppressions(suppression_type)
+          }.to raise_error(ArgumentError, "suppression_type must be a non-empty string")
+        end
+
+        expect(a_request(:any, /esp/)).not_to have_been_made
+      end
+
+      it "raises an error when options is not a hash" do
+        expect {
+          client.list_suppressions("bounces", "limit=2")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "raises the error for an unknown type (400)" do
+        stub_request(:get, api_uri('/v1/esp/suppression/unknown'))
+          .to_return(status: 400, body: { meta: { error: "invalid type" } }.to_json, headers: {})
+
+        expect { client.list_suppressions("unknown") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("invalid type")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#list_domain_suppressions" do
+      it "sends a GET request to the domain's type path with no query string" do
+        body = { category: "bounces", suppressions: [suppression], next: "YmFyQGV4YW1wbGUuY29t" }
+
+        stub = stub_request(:get, api_uri('/v1/esp/domains/mail.example.com/suppression/bounces'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_domain_suppressions("mail.example.com", "bounces")).to eq(JSON.parse(body.to_json))
+        expect(client.list_domain_suppressions("mail.example.com", "bounces", {})).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/esp/domains/mail.example.com/suppression/spam_reports'))
+          .to_return(status: 200, body: { suppressions: [] }.to_json, headers: {})
+
+        expect(client.list_domain_suppressions("mail.example.com", "spam_reports")).to eq("suppressions" => [])
+
+        expect(
+          a_request(:get, api_uri('/v1/esp/domains/mail.example.com/suppression/spam_reports')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "sends limit, email and start as a query string, drops other keys and nil values" do
+        stub = stub_request(:get, api_uri('/v1/esp/domains/mail.example.com/suppression/bounces'))
+          .with(headers: get_request_headers, query: { limit: "3", email: "a@example.com", start: "YmFy" })
+          .to_return(status: 200, body: { suppressions: [] }.to_json, headers: {})
+
+        client.list_domain_suppressions("mail.example.com", "bounces", limit: 3, email: "a@example.com", start: "YmFy", offset: 2)
+        client.list_domain_suppressions("mail.example.com", "bounces", limit: 3, email: "a@example.com", start: "YmFy", domain: nil)
+
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "escapes the domain and the suppression type" do
+        stub = stub_request(:get, api_uri('/v1/esp/domains/a%2F..%3Fb/suppression/c%20d'))
+          .to_return(status: 200, body: { suppressions: [] }.to_json, headers: {})
+
+        client.list_domain_suppressions("a/..?b", "c d")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error without a request when the domain or the suppression type is empty" do
+        [nil, "", "  ", 1].each do |value|
+          expect {
+            client.list_domain_suppressions(value, "bounces")
+          }.to raise_error(ArgumentError, "domain_name must be a non-empty string")
+          expect {
+            client.list_domain_suppressions("mail.example.com", value)
+          }.to raise_error(ArgumentError, "suppression_type must be a non-empty string")
+        end
+
+        expect(a_request(:any, /esp/)).not_to have_been_made
+      end
+
+      it "raises an error when options is not a hash" do
+        expect {
+          client.list_domain_suppressions("mail.example.com", "bounces", "limit=2")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "raises the error for a type other than bounces or spam_reports (400)" do
+        stub_request(:get, api_uri('/v1/esp/domains/mail.example.com/suppression/blocks'))
+          .to_return(status: 400, body: { meta: { error: "unsupported suppression type" } }.to_json, headers: {})
+
+        expect { client.list_domain_suppressions("mail.example.com", "blocks") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("unsupported suppression type")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+
+      it "raises the error for a domain that isn't a sending domain (404)" do
+        stub_request(:get, api_uri('/v1/esp/domains/other.example.com/suppression/bounces'))
+          .to_return(status: 404, body: "domain not found", headers: {})
+
+        expect { client.list_domain_suppressions("other.example.com", "bounces") }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("404") }
+        )
+      end
+    end
+
+    describe "#create_suppression" do
+      it "sends a POST request with no body to the type and address path" do
+        stub = stub_request(:post, api_uri('/v1/esp/suppression/bounces/a%40example.com'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: "{}", headers: {})
+
+        expect(client.create_suppression("bounces", "a@example.com")).to eq({})
+
+        expect(
+          a_request(:post, api_uri('/v1/esp/suppression/bounces/a%40example.com')).with { |request|
+            request.body.to_s.empty? && request.headers["Content-Type"] != "application/json" && request.uri.query.nil?
+          }
+        ).to have_been_made
+        expect(stub).to have_been_requested
+      end
+
+      it "escapes the suppression type and the address" do
+        stub = stub_request(:post, api_uri('/v1/esp/suppression/spam%2F..%3F/a%2B1%2F..%3Fb%40example.com'))
+          .to_return(status: 200, body: "{}", headers: {})
+
+        client.create_suppression("spam/..?", "a+1/..?b@example.com")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error without a request when the suppression type or the email is empty" do
+        [nil, "", "  ", 1].each do |value|
+          expect {
+            client.create_suppression(value, "a@example.com")
+          }.to raise_error(ArgumentError, "suppression_type must be a non-empty string")
+          expect {
+            client.create_suppression("bounces", value)
+          }.to raise_error(ArgumentError, "email must be a non-empty string")
+        end
+
+        expect(a_request(:any, /esp/)).not_to have_been_made
+      end
+
+      it "raises the error for a type other than bounces or spam_reports (400)" do
+        stub_request(:post, api_uri('/v1/esp/suppression/blocks/a%40example.com'))
+          .to_return(status: 400, body: { meta: { error: "blocks are read-only" } }.to_json, headers: {})
+
+        expect { client.create_suppression("blocks", "a@example.com") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("blocks are read-only")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#delete_suppression" do
+      it "sends a DELETE request to the type and address path and returns nil on 204" do
+        stub = stub_request(:delete, api_uri('/v1/esp/suppression/spam_reports/a%40example.com'))
+          .with(headers: get_request_headers)
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.delete_suppression("spam_reports", "a@example.com")).to be_nil
+
+        expect(
+          a_request(:delete, api_uri('/v1/esp/suppression/spam_reports/a%40example.com')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+        expect(stub).to have_been_requested
+      end
+
+      it "escapes the suppression type and the address" do
+        stub = stub_request(:delete, api_uri('/v1/esp/suppression/a%20b/c%23d%40example.com'))
+          .to_return(status: 204, body: "", headers: {})
+
+        client.delete_suppression("a b", "c#d@example.com")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error without a request when the suppression type or the email is empty" do
+        [nil, "", "  ", 1].each do |value|
+          expect {
+            client.delete_suppression(value, "a@example.com")
+          }.to raise_error(ArgumentError, "suppression_type must be a non-empty string")
+          expect {
+            client.delete_suppression("bounces", value)
+          }.to raise_error(ArgumentError, "email must be a non-empty string")
+        end
+
+        expect(a_request(:any, /esp/)).not_to have_been_made
+      end
+
+      it "raises the error for a type other than bounces or spam_reports (400)" do
+        stub_request(:delete, api_uri('/v1/esp/suppression/invalid_emails/a%40example.com'))
+          .to_return(status: 400, body: { meta: { error: "invalid_emails are read-only" } }.to_json, headers: {})
+
+        expect { client.delete_suppression("invalid_emails", "a@example.com") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("invalid_emails are read-only")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+  end
 end

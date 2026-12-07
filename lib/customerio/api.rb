@@ -1930,6 +1930,96 @@ module Customerio
       deliver(ip_addresses_path, nil, :get)
     end
 
+    # Looks up whether, and why, the email service provider (ESP) suppressed
+    # an address, checking the bounces and spam reports on all of the
+    # workspace's sending domains. Returns the parsed response,
+    # `{ "category" => "bounces", "suppressions" => [...] }`: `category` is
+    # the list the address is on, "bounces" or "spam_reports", and each
+    # suppression has `created` (when the ESP suppressed the address, in Unix
+    # seconds), `email`, `reason` and `status` (normally "550"); `reason` and
+    # `status` are empty for a spam report. When the address isn't
+    # suppressed, `suppressions` is nil and there is no `category`.
+    def search_suppression(email)
+      validate_non_empty_string!(email, "email")
+
+      deliver(esp_path("search_suppression", escape(email)), nil, :get)
+    end
+
+    # Lists the addresses the ESP suppressed for one reason. suppression_type
+    # is "bounces", "spam_reports", "blocks" or "invalid_emails"; only
+    # bounces and spam reports return addresses.
+    #
+    # options pages and filters the list; each key is optional:
+    #   :limit  - the most addresses to return, up to 1000 (100 by default)
+    #   :offset - the number of addresses to skip
+    #   :domain - only addresses suppressed on this sending domain, like
+    #             "mail.example.com"
+    #
+    # Other keys are not sent, nor are nil values. Returns the parsed
+    # response, `{ "category" => "bounces", "suppressions" => [...] }`, each
+    # suppression as #search_suppression describes; `suppressions` is nil,
+    # with no `category`, when no addresses match. An address can be
+    # suppressed on more than one sending domain, so with several domains,
+    # read one at a time with :domain. For a large list,
+    # #list_domain_suppressions is faster.
+    def list_suppressions(suppression_type, options = {})
+      validate_non_empty_string!(suppression_type, "suppression_type")
+
+      path = esp_path("suppression", escape(suppression_type))
+      deliver(with_query(path, options, %i[limit offset domain]), nil, :get)
+    end
+
+    # Lists the addresses the ESP suppressed for one reason on one sending
+    # domain, one page at a time. suppression_type is "bounces" or
+    # "spam_reports"; the API answers 400, raised as InvalidResponse, for
+    # another type, and 404 for a domain that isn't one of the workspace's
+    # sending domains.
+    #
+    # options pages and filters the list; each key is optional:
+    #   :limit - the most addresses to return on a page, up to 1000 (100 by
+    #            default)
+    #   :email - only this address: the page holds at most one suppression
+    #            and :start does not apply
+    #   :start - the `next` value of the previous page
+    #
+    # Other keys are not sent, nor are nil values. Returns the parsed
+    # response, `{ "category" => "bounces", "suppressions" => [...], "next" => "..." }`,
+    # each suppression as #search_suppression describes. Pass `next` as
+    # :start to read the next page. The list ends with a page that has no
+    # suppressions, and no `category` or `next`.
+    def list_domain_suppressions(domain_name, suppression_type, options = {})
+      validate_non_empty_string!(domain_name, "domain_name")
+      validate_non_empty_string!(suppression_type, "suppression_type")
+
+      path = esp_path("domains", escape(domain_name), "suppression", escape(suppression_type))
+      deliver(with_query(path, options, %i[limit email start]), nil, :get)
+    end
+
+    # Suppresses an address at the ESP, on every sending domain.
+    # suppression_type is "bounces" or "spam_reports"; the API answers 400,
+    # raised as InvalidResponse, for another type. The address is suppressed
+    # only at the ESP, not in Customer.io: the person stays in the workspace,
+    # but the ESP blocks email to the address. Returns the parsed response,
+    # an empty Hash.
+    def create_suppression(suppression_type, email)
+      validate_non_empty_string!(suppression_type, "suppression_type")
+      validate_non_empty_string!(email, "email")
+
+      deliver(esp_path("suppression", escape(suppression_type), escape(email)), nil, :post)
+    end
+
+    # Removes an address from one of the ESP's suppression lists.
+    # suppression_type is "bounces" or "spam_reports"; the API answers 400,
+    # raised as InvalidResponse, for another type. Removing an address that
+    # isn't on the list succeeds. Returns nil, because the API answers 204 No
+    # Content.
+    def delete_suppression(suppression_type, email)
+      validate_non_empty_string!(suppression_type, "suppression_type")
+      validate_non_empty_string!(email, "email")
+
+      deliver(esp_path("suppression", escape(suppression_type), escape(email)), nil, :delete)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -2180,6 +2270,10 @@ module Customerio
 
     def ip_addresses_path
       "/v1/info/ip_addresses"
+    end
+
+    def esp_path(*segments)
+      ["/v1/esp", *segments].join("/")
     end
   end
 end
