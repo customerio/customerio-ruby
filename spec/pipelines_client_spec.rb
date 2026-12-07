@@ -156,6 +156,29 @@ describe Customerio::PipelinesClient do
       expect(sent["context"]).to eq("library" => { "name" => "mine", "version" => "1" })
     end
 
+    it "sends a Time, DateTime or Date timestamp as ISO 8601 in UTC" do
+      _, sent = stub_pipelines("/v1/batch")
+      past = Time.new(2026, 1, 1, 9, 30, 15.25, "+05:00")
+      client.batch([
+        { type: "track", userId: "1", event: "e", timestamp: past },
+        { type: "track", userId: "1", event: "e", timestamp: DateTime.new(2026, 1, 1, 9, 30, 15, "-03:00") },
+        { type: "track", userId: "1", event: "e", timestamp: Date.new(2026, 1, 1) }
+      ])
+
+      expect(sent["batch"].map { |item| item["timestamp"] }).to eq([
+        "2026-01-01T04:30:15.250Z",
+        "2026-01-01T12:30:15.000Z",
+        "2026-01-01T00:00:00.000Z"
+      ])
+      expect(past.utc_offset).to eq(5 * 3600)
+    end
+
+    it "sends a Time timestamp on a single call as ISO 8601" do
+      _, sent = stub_pipelines("/v1/track")
+      client.track(userId: "1", event: "e", timestamp: Time.utc(2026, 1, 1))
+      expect(sent["timestamp"]).to eq("2026-01-01T00:00:00.000Z")
+    end
+
     it "merges default_context under the call's context" do
       _, sent = stub_pipelines("/v1/identify")
       Customerio::PipelinesClient.new(us_key, default_context: { ip: "1.1.1.1", locale: "en-US" })

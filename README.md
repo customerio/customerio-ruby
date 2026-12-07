@@ -1280,7 +1280,7 @@ Options:
 * `default_context`: a Hash merged under every call's `context`, like `{ ip: "203.0.113.1", locale: "en-US" }`. The call's own `context` wins.
 * `timeout`: HTTP timeout in seconds. Defaults to 10.
 
-Payloads are Hashes with the API's camelCase field names (`userId`, `anonymousId`, `groupId`, `previousId`, `messageId`), unlike the rest of this gem. Each call gets a `messageId` (a UUID), a `timestamp` (now, in ISO 8601) and `context.library` when you leave them out; values you pass win, so you can set your own `messageId` or backfill with a past `timestamp`.
+Payloads are Hashes with the API's camelCase field names (`userId`, `anonymousId`, `groupId`, `previousId`, `messageId`), unlike the rest of this gem. Each call gets a `messageId` (a UUID), a `timestamp` (now, in ISO 8601) and `context.library` when you leave them out; values you pass win, so you can set your own `messageId` or backfill with a past `timestamp`. A Time, DateTime or Date `timestamp` is sent as ISO 8601 in UTC, a Date as midnight UTC.
 
 * `identify(payload)`: add or update a person and their `traits`. Needs `userId` or `anonymousId`.
 * `track(payload)`: record an `event` with optional `properties`. Needs `userId` or `anonymousId`, and `event`.

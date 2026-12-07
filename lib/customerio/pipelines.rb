@@ -19,7 +19,8 @@ module Customerio
   # Payloads are Hashes with the Pipelines wire field names, which are
   # camelCase (`userId`, `anonymousId`, `groupId`, `previousId`, `messageId`).
   # `messageId`, `timestamp` and `context.library` are filled in on every call
-  # when you leave them out; values you pass always win.
+  # when you leave them out; values you pass always win. A Time, DateTime or
+  # Date `timestamp` is sent as ISO 8601 in UTC (a Date as midnight UTC).
   #
   # Every method returns the parsed JSON response, `{}` for an empty body, and
   # raises InvalidResponse when the API answers with a non-2xx status.
@@ -201,9 +202,21 @@ module Customerio
 
       payload.merge(
         messageId: payload[:messageId] || SecureRandom.uuid,
-        timestamp: payload[:timestamp] || Time.now.utc.iso8601(3),
+        timestamp: format_timestamp(payload[:timestamp]),
         context: context
       )
+    end
+
+    # The API reads ISO 8601, not Time#to_s ("2026-01-01 00:00:00 UTC"), and
+    # replaces a timestamp it can't parse with the time it received the call.
+    def format_timestamp(value)
+      case value
+      when nil then Time.now.utc.iso8601(3)
+      when Time then value.getutc.iso8601(3)
+      when DateTime then value.to_time.getutc.iso8601(3)
+      when Date then Time.utc(value.year, value.month, value.day).iso8601(3)
+      else value
+      end
     end
 
     def normalize(payload)
