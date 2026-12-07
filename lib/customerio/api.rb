@@ -1180,14 +1180,15 @@ module Customerio
     end
 
     # Gets the link click metrics of one content variant of a newsletter over
-    # time. options takes :period and :steps, like #get_newsletter_metrics.
-    # Other keys are not sent. Returns the parsed response, `{ "links" => [...] }`.
+    # time. options takes :period, :steps and :unique, like
+    # #get_newsletter_metrics_links. Other keys are not sent. Returns the
+    # parsed response, `{ "links" => [...] }`.
     def get_newsletter_content_metrics_links(newsletter_id, content_id, options = {})
       validate_whole_number!(newsletter_id, "newsletter_id")
       validate_whole_number!(content_id, "content_id")
       path = newsletters_path(newsletter_id, "contents", content_id, "metrics", "links")
 
-      deliver(with_query(path, options, %i[period steps]), nil, :get)
+      deliver(with_query(path, options, %i[period steps unique]), nil, :get)
     end
 
     # Lists the messages a newsletter sent. Without :start_ts and :end_ts the
