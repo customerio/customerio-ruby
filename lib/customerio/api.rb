@@ -1500,6 +1500,171 @@ module Customerio
       deliver(collections_path("sources", escape(source_id)), nil, :get)
     end
 
+    # Creates a collection. collection is a Hash, sent as given, like
+    # `{ name: "products", data: [{ sku: "A-100", price: 19 }], key_field: "sku" }`:
+    #   :name         - the collection's name, which messages use to reference
+    #                   it; a non-empty String, required
+    #   :data         - an Array of row Hashes
+    #   :url          - the URL of a CSV or JSON file of rows, instead of :data
+    #   :key_field    - the field that holds each row's unique key, like "sku";
+    #                   needed to write, delete or read rows by key
+    #   :delete_field - a field that marks a row for deletion, like "deleted";
+    #                   it can't be the same as :key_field
+    #
+    # Send :data or :url, not both. A collection sent in a request can be up
+    # to 10 MB. Returns the parsed response, `{ "collection" => {...} }`,
+    # with the new collection's numeric `id`.
+    def create_collection(collection)
+      validate_hash!(collection, "collection")
+      validate_non_empty_string!(collection.fetch(:name) { collection["name"] }, "name")
+
+      deliver(collections_path, collection)
+    end
+
+    # Updates a collection, by its numeric id. updates is a Hash of the fields
+    # to change, sent as given; it takes the fields #create_collection takes.
+    # :name renames the collection, and :data or :url replaces all of its
+    # rows. :key_field or :delete_field sent without :data or :url changes
+    # only that field, and an empty String removes it. Returns the parsed
+    # response, `{ "collection" => {...} }`. When :key_field or :delete_field
+    # changes, the API queues the change and answers 202 with
+    # `{ "collection" => {...}, "write" => { "id" => ..., "state" => ... } }`;
+    # read its result with #get_collection_write. Renaming a collection that
+    # messages reference by name makes those references come back empty.
+    def update_collection(collection_id, updates)
+      validate_whole_number!(collection_id, "collection_id")
+      validate_hash!(updates, "updates")
+
+      deliver(collections_path(collection_id), updates, :put)
+    end
+
+    # Deletes a collection and its rows, by its numeric id. The API answers
+    # 422 while an automation or broadcast, even an archived one, queries the
+    # collection. Returns nil, because the API answers 204 No Content.
+    def delete_collection(collection_id)
+      validate_whole_number!(collection_id, "collection_id")
+
+      deliver(collections_path(collection_id), nil, :delete)
+    end
+
+    # Replaces all of a collection's rows, by its numeric id. content is an
+    # Array of row Hashes, sent as a JSON array; include every row to keep.
+    # Returns the parsed response, `{ "collection" => {...} }`, with the
+    # updated `schema`.
+    def update_collection_content(collection_id, content)
+      validate_whole_number!(collection_id, "collection_id")
+      raise ArgumentError, "content must be an array" unless content.is_a?(Array)
+
+      deliver(collections_path(collection_id, "content"), content, :put)
+    end
+
+    # Adds, updates or deletes rows by key, without replacing the whole
+    # collection; the collection needs a key field. write is a Hash, sent as
+    # given, with the rows one of three ways:
+    #   :data                - an Array of row Hashes, each holding the key field
+    #   :url                 - the http or https URL of a CSV or JSON file of rows
+    #   :source_id and :path - a file in a collection source, its path relative
+    #                          to the source's prefix
+    #
+    # A row whose key exists replaces it, and a new key adds a row. A row that
+    # sets the collection's delete field to true deletes the row with its key.
+    # The API queues the write and answers 202 with the parsed response,
+    # `{ "write" => { "id" => ..., "state" => "queued" } }`; read the result
+    # with #get_collection_write. It answers 422 when it can't queue the write.
+    def submit_collection_write(collection_id, write)
+      validate_whole_number!(collection_id, "collection_id")
+      validate_hash!(write, "write")
+
+      deliver(collections_path(collection_id, "writes"), write)
+    end
+
+    # Makes a collection load each new or changed file in a folder of a
+    # collection source, saving and deleting rows by key like
+    # #submit_collection_write, so the collection needs a key field. sync is a
+    # Hash, sent as given, like `{ source_id: "...", prefix: "daily/", poll_hours: 1 }`:
+    #   :source_id  - the `id` of the source to read files from; a non-empty
+    #                 String, required
+    #   :prefix     - the folder to watch, relative to the source's prefix;
+    #                 leave it out to watch every file the source can read
+    #   :poll_hours - how often the folder is checked, in hours, 1 to 24
+    #                 (default 1)
+    #
+    # A collection has one sync, and sending it again replaces it: changing
+    # only :poll_hours keeps its place, and a different source or :prefix
+    # starts over from the first file. Returns the parsed response,
+    # `{ "sync" => {...} }`.
+    def set_collection_sync(collection_id, sync)
+      validate_whole_number!(collection_id, "collection_id")
+      validate_hash!(sync, "sync")
+      validate_non_empty_string!(sync.fetch(:source_id) { sync["source_id"] }, "source_id")
+
+      deliver(collections_path(collection_id, "sync"), sync, :put)
+    end
+
+    # Checks a collection's sync folder for new or changed files now, instead
+    # of at the next scheduled check; none starts while one is running. The
+    # API answers 202 without waiting for the check, and 404 when the
+    # collection has no sync; read the result with #get_collection_sync.
+    # Returns the parsed response.
+    def poll_collection_sync(collection_id)
+      validate_whole_number!(collection_id, "collection_id")
+
+      deliver(collections_path(collection_id, "sync", "poll"), nil)
+    end
+
+    # Stops a collection's sync and deletes its rejected rows; the rows it
+    # already loaded stay in the collection. The API answers 404 when the
+    # collection has no sync. Returns nil, because the API answers 204 No
+    # Content.
+    def delete_collection_sync(collection_id)
+      validate_whole_number!(collection_id, "collection_id")
+
+      deliver(collections_path(collection_id, "sync"), nil, :delete)
+    end
+
+    # Connects a bucket in Amazon S3, Google Cloud Storage or Azure Blob
+    # Storage as a collection source, to load files from. source is a Hash,
+    # sent as given:
+    #   :name        - a name for the source; a non-empty String, required
+    #   :provider    - "s3", "gcs" or "azure"
+    #   :bucket      - the S3 or Cloud Storage bucket (not for "azure")
+    #   :prefix      - a folder in the bucket; only files under it are read
+    #   :region      - the bucket's AWS region, like "us-east-1" ("s3" only)
+    #   :credentials - a Hash: :access_key_id and :secret_access_key for
+    #                  "s3", :service_account_key (the JSON key file, as a
+    #                  String) for "gcs", :sas_url (a container SAS URL that
+    #                  grants read and list) for "azure"
+    #
+    # Before saving the source, the API lists the bucket and reads the first
+    # file under :prefix, and answers 422 when it can't. Returns the parsed
+    # response, `{ "source" => {...} }`, without the credentials.
+    def create_collection_source(source)
+      validate_hash!(source, "source")
+      validate_non_empty_string!(source.fetch(:name) { source["name"] }, "name")
+
+      deliver(collections_path("sources"), source)
+    end
+
+    # Checks that a collection source's credentials can still read its bucket,
+    # by its `id`, a String, with the same check as when it was connected. The
+    # API answers 422 when they can't. Returns the parsed response,
+    # `{ "readable" => true }`.
+    def check_collection_source(source_id)
+      validate_non_empty_string!(source_id, "source_id")
+
+      deliver(collections_path("sources", escape(source_id), "check"), nil)
+    end
+
+    # Deletes a collection source by its `id`, a String. Collections written
+    # from it keep their rows; a write queued before the delete fails, and a
+    # sync that reads from it stops with the `state` "failed". Returns nil,
+    # because the API answers 204 No Content.
+    def delete_collection_source(source_id)
+      validate_non_empty_string!(source_id, "source_id")
+
+      deliver(collections_path("sources", escape(source_id)), nil, :delete)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the

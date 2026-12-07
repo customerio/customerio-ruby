@@ -1169,6 +1169,48 @@ end
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_collections`.
 
+### Create and write collections
+
+You can create, change and delete collections, write rows by key, and load rows from files in your cloud storage using the `APIClient`. These calls change data your messages use, so try them in a test workspace first. A collection sent in a request can be up to 10 MB.
+
+* `create_collection(collection)`: create a collection. `collection` is a Hash sent as given, like `{ name: "products", data: [...], key_field: "sku" }`. `:name` is required. Send the rows as `:data` (an Array of Hashes) or as a `:url` of a CSV or JSON file, not both. `:key_field` names the field that holds each row's unique key, needed to write, delete or read rows by key; `:delete_field` names a field that marks a row for deletion. Returns `{ "collection" => {...} }` with the new collection's `id`.
+* `update_collection(collection_id, updates)`: rename a collection (`:name`), replace all its rows (`:data` or `:url`), or change its `:key_field` or `:delete_field` (an empty String removes either). A change to either field is queued: the API answers 202 with `{ "collection" => {...}, "write" => {...} }`, and `get_collection_write` reads its result.
+* `update_collection_content(collection_id, content)`: replace all of a collection's rows with `content`, an Array of Hashes. Include every row you want to keep.
+* `submit_collection_write(collection_id, write)`: add, update or delete rows by key without replacing the rest; the collection needs a key field. `write` takes `:data`, a `:url`, or a file in a collection source as `:source_id` and `:path`. A row that sets the delete field to `true` deletes the row with its key. The API queues the write and returns `{ "write" => { "id" => ..., "state" => "queued" } }`.
+* `delete_collection(collection_id)`: delete a collection and its rows. The API answers 422 while an automation or broadcast queries it. Returns `nil`.
+* `create_collection_source(source)`: connect an S3, Cloud Storage or Azure bucket. `source` takes `:name` (required), `:provider` (`"s3"`, `"gcs"` or `"azure"`), `:bucket`, `:prefix`, `:region` (S3) and `:credentials`. The API reads the bucket before saving the source, and never returns the credentials.
+* `check_collection_source(source_id)`: check that a source can still read its bucket. Returns `{ "readable" => true }`, or raises on a 422.
+* `delete_collection_source(source_id)`: disconnect a bucket. Returns `nil`.
+* `set_collection_sync(collection_id, sync)`: load each new or changed file in a folder of a source into the collection, by key. `sync` takes `:source_id` (required), `:prefix` (the folder) and `:poll_hours` (1 to 24, default 1). Sending it again replaces the sync.
+* `poll_collection_sync(collection_id)`: check the sync's folder now instead of at the next scheduled check. The API answers 202 without waiting; `get_collection_sync` shows the result.
+* `delete_collection_sync(collection_id)`: stop the sync and delete its rejected rows; loaded rows stay. Returns `nil`.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  created = client.create_collection(
+    name: "products",
+    data: [{ sku: "A-100", price: 19 }, { sku: "A-101", price: 24 }],
+    key_field: "sku",
+    delete_field: "deleted"
+  )
+  collection_id = created["collection"]["id"]
+
+  # Change one row and delete another, then check the result.
+  queued = client.submit_collection_write(collection_id, data: [{ sku: "A-100", price: 21 }, { sku: "A-101", deleted: true }])
+  puts client.get_collection_write(collection_id, queued["write"]["id"])["write"]["state"]
+
+  client.delete_collection(collection_id)
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.create_collection(name: "products")`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:

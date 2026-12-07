@@ -6299,5 +6299,493 @@ describe Customerio::APIClient do
         )
       end
     end
+
+    describe "#create_collection" do
+      let(:input) { { name: "products", data: [{ sku: "A-100", price: 19 }], key_field: "sku", delete_field: "deleted" } }
+
+      it "sends a POST request with the collection to the collections path" do
+        body = { collection: collection }
+        stub = stub_request(:post, api_uri('/v1/collections'))
+          .with(headers: request_headers, body: json(input))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.create_collection(input)).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends a url collection as given, with string keys" do
+        input = { "name" => "products", "url" => "https://example.com/products.csv" }
+        stub = stub_request(:post, api_uri('/v1/collections'))
+          .with(body: json(input))
+          .to_return(status: 200, body: { collection: collection }.to_json, headers: {})
+
+        client.create_collection(input)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "products", [input]].each do |bad|
+          expect {
+            client.create_collection(bad)
+          }.to raise_error(ArgumentError, "collection must be a hash")
+        end
+
+        [nil, "", "  ", 4, :products].each do |bad|
+          expect {
+            client.create_collection(input.merge(name: bad))
+          }.to raise_error(ArgumentError, "name must be a non-empty string")
+        end
+
+        expect {
+          client.create_collection(input.except(:name))
+        }.to raise_error(ArgumentError, "name must be a non-empty string")
+      end
+
+      it "handles validation errors (422)" do
+        err_json = { errors: [{ detail: "both data and url cannot be set", status: "422" }] }.to_json
+        stub_request(:post, api_uri('/v1/collections'))
+          .to_return(status: 422, body: err_json, headers: {})
+
+        expect { client.create_collection(input.merge(url: "https://example.com/products.csv")) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq(err_json)
+            expect(error.code).to eq("422")
+          }
+        )
+      end
+    end
+
+    describe "#update_collection" do
+      it "sends a PUT request with the updates to the collection path" do
+        updates = { name: "catalog", data: [{ sku: "A-100", price: 21 }] }
+        body = { collection: collection.merge(name: "catalog") }
+        stub = stub_request(:put, api_uri('/v1/collections/3'))
+          .with(headers: request_headers, body: json(updates))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.update_collection(3, updates)).to eq(JSON.parse(body.to_json))
+        expect(client.update_collection("3", updates)).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "returns the queued write when the key field changes (202)" do
+        body = { collection: collection, write: { id: "01JD8X4Q6R2W7N3K5M9P1T0VZC", state: "queued" } }
+        stub = stub_request(:put, api_uri('/v1/collections/3'))
+          .with(body: json(key_field: "sku", delete_field: ""))
+          .to_return(status: 202, body: body.to_json, headers: {})
+
+        expect(client.update_collection(3, key_field: "sku", delete_field: "")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "", "abc", "3/../1", 1.5, -3].each do |collection_id|
+          expect {
+            client.update_collection(collection_id, name: "catalog")
+          }.to raise_error(ArgumentError, "collection_id must be a whole number")
+        end
+
+        [nil, "catalog", []].each do |bad|
+          expect {
+            client.update_collection(3, bad)
+          }.to raise_error(ArgumentError, "updates must be a hash")
+        end
+      end
+
+      it "handles conflicts (409)" do
+        stub_request(:put, api_uri('/v1/collections/3'))
+          .to_return(status: 409, body: "replace-unfinished", headers: {})
+
+        expect { client.update_collection(3, key_field: "sku") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("replace-unfinished")
+            expect(error.code).to eq("409")
+          }
+        )
+      end
+    end
+
+    describe "#delete_collection" do
+      it "sends a DELETE request to the collection path and returns nil on 204" do
+        stub = stub_request(:delete, api_uri('/v1/collections/3'))
+          .with(headers: get_request_headers)
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.delete_collection(3)).to be_nil
+        expect(client.delete_collection("3")).to be_nil
+        expect(stub).to have_been_requested.twice
+        expect(
+          a_request(:delete, api_uri('/v1/collections/3')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made.twice
+      end
+
+      it "raises an error when the collection id is not a whole number" do
+        [nil, "", "abc", "3/../1", 1.5, -3].each do |collection_id|
+          expect {
+            client.delete_collection(collection_id)
+          }.to raise_error(ArgumentError, "collection_id must be a whole number")
+        end
+      end
+
+      it "handles a collection still in use (422)" do
+        err_json = { errors: [{ detail: "collection id: used by campaign 7", status: "422" }] }.to_json
+        stub_request(:delete, api_uri('/v1/collections/3'))
+          .to_return(status: 422, body: err_json, headers: {})
+
+        expect { client.delete_collection(3) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("422") }
+        )
+      end
+    end
+
+    describe "#update_collection_content" do
+      let(:rows) { [{ sku: "A-100", price: 19 }, { sku: "A-101", price: 24 }] }
+
+      it "sends a PUT request with the rows as a JSON array to the content path" do
+        body = { collection: collection }
+        stub = stub_request(:put, api_uri('/v1/collections/3/content'))
+          .with(headers: request_headers, body: json(rows))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.update_collection_content(3, rows)).to eq(JSON.parse(body.to_json))
+        expect(client.update_collection_content("3", rows)).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends an empty array as given" do
+        stub = stub_request(:put, api_uri('/v1/collections/3/content'))
+          .with(body: "[]")
+          .to_return(status: 200, body: { collection: collection.merge(rows: 0) }.to_json, headers: {})
+
+        client.update_collection_content(3, [])
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "", "abc", 1.5].each do |collection_id|
+          expect {
+            client.update_collection_content(collection_id, rows)
+          }.to raise_error(ArgumentError, "collection_id must be a whole number")
+        end
+
+        [nil, "sku,price", rows.first, { data: rows }].each do |bad|
+          expect {
+            client.update_collection_content(3, bad)
+          }.to raise_error(ArgumentError, "content must be an array")
+        end
+      end
+    end
+
+    describe "#submit_collection_write" do
+      let(:queued) { { write: { id: "01JD8X4Q6R2W7N3K5M9P1T0VZC", state: "queued" } } }
+
+      it "sends a POST request with the rows to the writes path and returns the queued write (202)" do
+        write = { data: [{ sku: "A-100", price: 21 }, { sku: "A-101", deleted: true }] }
+        stub = stub_request(:post, api_uri('/v1/collections/3/writes'))
+          .with(headers: request_headers, body: json(write))
+          .to_return(status: 202, body: queued.to_json, headers: {})
+
+        expect(client.submit_collection_write(3, write)).to eq(JSON.parse(queued.to_json))
+        expect(client.submit_collection_write("3", write)).to eq(JSON.parse(queued.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends a url or a source file as given" do
+        [{ url: "https://example.com/products.csv" }, { "source_id" => "src_1", "path" => "daily/products.csv" }].each do |write|
+          stub = stub_request(:post, api_uri('/v1/collections/3/writes'))
+            .with(body: json(write))
+            .to_return(status: 202, body: queued.to_json, headers: {})
+
+          client.submit_collection_write(3, write)
+
+          expect(stub).to have_been_requested
+        end
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "", "abc", "3/../1", 1.5, -3].each do |collection_id|
+          expect {
+            client.submit_collection_write(collection_id, data: [])
+          }.to raise_error(ArgumentError, "collection_id must be a whole number")
+        end
+
+        [nil, [{ sku: "A-100" }], "data"].each do |bad|
+          expect {
+            client.submit_collection_write(3, bad)
+          }.to raise_error(ArgumentError, "write must be a hash")
+        end
+      end
+
+      it "handles a write the API can't queue (422)" do
+        err_json = { errors: [{ detail: "the collection has no key field", status: "422" }] }.to_json
+        stub_request(:post, api_uri('/v1/collections/3/writes'))
+          .to_return(status: 422, body: err_json, headers: {})
+
+        expect { client.submit_collection_write(3, data: [{ sku: "A-100" }]) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq(err_json)
+            expect(error.code).to eq("422")
+          }
+        )
+      end
+    end
+
+    describe "#set_collection_sync" do
+      let(:sync) { { source_id: "src_1", prefix: "daily/", poll_hours: 6 } }
+      let(:body) { { sync: { collection_id: 3, source_id: "src_1", prefix: "daily/", poll_hours: 6, state: "active" } } }
+
+      it "sends a PUT request with the sync to the sync path" do
+        stub = stub_request(:put, api_uri('/v1/collections/3/sync'))
+          .with(headers: request_headers, body: json(sync))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.set_collection_sync(3, sync)).to eq(JSON.parse(body.to_json))
+        expect(client.set_collection_sync("3", sync)).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends a sync with only a source id, with string keys" do
+        stub = stub_request(:put, api_uri('/v1/collections/3/sync'))
+          .with(body: json(source_id: "src_1"))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.set_collection_sync(3, "source_id" => "src_1")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "", "abc", 1.5].each do |collection_id|
+          expect {
+            client.set_collection_sync(collection_id, sync)
+          }.to raise_error(ArgumentError, "collection_id must be a whole number")
+        end
+
+        [nil, "src_1", []].each do |bad|
+          expect {
+            client.set_collection_sync(3, bad)
+          }.to raise_error(ArgumentError, "sync must be a hash")
+        end
+
+        [nil, "", "  ", 1].each do |source_id|
+          expect {
+            client.set_collection_sync(3, sync.merge(source_id: source_id))
+          }.to raise_error(ArgumentError, "source_id must be a non-empty string")
+        end
+
+        expect {
+          client.set_collection_sync(3, prefix: "daily/")
+        }.to raise_error(ArgumentError, "source_id must be a non-empty string")
+      end
+
+      it "handles a sync the API can't accept (422)" do
+        stub_request(:put, api_uri('/v1/collections/3/sync'))
+          .to_return(status: 422, body: "no-key-field", headers: {})
+
+        expect { client.set_collection_sync(3, sync) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("422") }
+        )
+      end
+    end
+
+    describe "#poll_collection_sync" do
+      it "sends a POST request with no body to the poll path (202)" do
+        stub = stub_request(:post, api_uri('/v1/collections/3/sync/poll'))
+          .with(headers: get_request_headers)
+          .to_return(status: 202, body: "{}", headers: {})
+
+        expect(client.poll_collection_sync(3)).to eq({})
+        expect(client.poll_collection_sync("3")).to eq({})
+        expect(stub).to have_been_requested.twice
+        expect(
+          a_request(:post, api_uri('/v1/collections/3/sync/poll')).with { |request|
+            request.body.to_s.empty? && request.headers["Content-Type"] != "application/json"
+          }
+        ).to have_been_made.twice
+      end
+
+      it "raises an error when the collection id is not a whole number" do
+        [nil, "", "abc", "3/../1", 1.5, -3].each do |collection_id|
+          expect {
+            client.poll_collection_sync(collection_id)
+          }.to raise_error(ArgumentError, "collection_id must be a whole number")
+        end
+      end
+
+      it "handles a collection without a sync (404)" do
+        stub_request(:post, api_uri('/v1/collections/3/sync/poll'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.poll_collection_sync(3) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("404") }
+        )
+      end
+    end
+
+    describe "#delete_collection_sync" do
+      it "sends a DELETE request to the sync path and returns nil on 204" do
+        stub = stub_request(:delete, api_uri('/v1/collections/3/sync'))
+          .with(headers: get_request_headers)
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.delete_collection_sync(3)).to be_nil
+        expect(client.delete_collection_sync("3")).to be_nil
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the collection id is not a whole number" do
+        [nil, "", "abc", 1.5, -3].each do |collection_id|
+          expect {
+            client.delete_collection_sync(collection_id)
+          }.to raise_error(ArgumentError, "collection_id must be a whole number")
+        end
+      end
+
+      it "handles a collection without a sync (404)" do
+        stub_request(:delete, api_uri('/v1/collections/3/sync'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.delete_collection_sync(3) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("404") }
+        )
+      end
+    end
+
+    describe "#create_collection_source" do
+      let(:source) do
+        {
+          name: "exports", provider: "s3", bucket: "acme-exports", prefix: "imports", region: "us-east-1",
+          credentials: { access_key_id: "AKIDEXAMPLE", secret_access_key: "secret" },
+        }
+      end
+      let(:body) { { source: { id: "src_1", name: "exports", provider: "s3", bucket: "acme-exports", prefix: "imports", region: "us-east-1" } } }
+
+      it "sends a POST request with the source to the sources path" do
+        stub = stub_request(:post, api_uri('/v1/collections/sources'))
+          .with(headers: request_headers, body: json(source))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.create_collection_source(source)).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends an azure source as given, with string keys" do
+        input = { "name" => "exports", "provider" => "azure", "credentials" => { "sas_url" => "https://acme.blob.core.windows.net/exports?sp=rl" } }
+        stub = stub_request(:post, api_uri('/v1/collections/sources'))
+          .with(body: json(input))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.create_collection_source(input)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "exports", [source]].each do |bad|
+          expect {
+            client.create_collection_source(bad)
+          }.to raise_error(ArgumentError, "source must be a hash")
+        end
+
+        [nil, "", "  ", 1].each do |name|
+          expect {
+            client.create_collection_source(source.merge(name: name))
+          }.to raise_error(ArgumentError, "name must be a non-empty string")
+        end
+
+        expect {
+          client.create_collection_source(source.except(:name))
+        }.to raise_error(ArgumentError, "name must be a non-empty string")
+      end
+
+      it "handles a bucket the API can't read (422)" do
+        err_json = { errors: [{ detail: "can't read the bucket with these credentials", status: "422" }] }.to_json
+        stub_request(:post, api_uri('/v1/collections/sources'))
+          .to_return(status: 422, body: err_json, headers: {})
+
+        expect { client.create_collection_source(source) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq(err_json)
+            expect(error.code).to eq("422")
+          }
+        )
+      end
+    end
+
+    describe "#check_collection_source" do
+      it "sends a POST request with no body to the check path, with the id escaped" do
+        body = { readable: true }
+        stub = stub_request(:post, api_uri('/v1/collections/sources/src_1/check'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+        escaped = stub_request(:post, api_uri('/v1/collections/sources/a%2Fb/check'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.check_collection_source("src_1")).to eq("readable" => true)
+        client.check_collection_source("a/b")
+
+        expect(stub).to have_been_requested
+        expect(escaped).to have_been_requested
+        expect(
+          a_request(:post, api_uri('/v1/collections/sources/src_1/check')).with { |request|
+            request.body.to_s.empty? && request.headers["Content-Type"] != "application/json"
+          }
+        ).to have_been_made
+      end
+
+      it "raises an error when the source id is missing or not a string" do
+        [nil, "", "  ", 1].each do |source_id|
+          expect {
+            client.check_collection_source(source_id)
+          }.to raise_error(ArgumentError, "source_id must be a non-empty string")
+        end
+      end
+
+      it "handles a bucket the API can no longer read (422)" do
+        stub_request(:post, api_uri('/v1/collections/sources/src_1/check'))
+          .to_return(status: 422, body: "unreadable", headers: {})
+
+        expect { client.check_collection_source("src_1") }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("422") }
+        )
+      end
+    end
+
+    describe "#delete_collection_source" do
+      it "sends a DELETE request to the source path, with the id escaped, and returns nil on 204" do
+        stub = stub_request(:delete, api_uri('/v1/collections/sources/src_1'))
+          .with(headers: get_request_headers)
+          .to_return(status: 204, body: "", headers: {})
+        escaped = stub_request(:delete, api_uri('/v1/collections/sources/a%2Fb'))
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.delete_collection_source("src_1")).to be_nil
+        expect(client.delete_collection_source("a/b")).to be_nil
+
+        expect(stub).to have_been_requested
+        expect(escaped).to have_been_requested
+      end
+
+      it "raises an error when the source id is missing or not a string" do
+        [nil, "", "  ", 1].each do |source_id|
+          expect {
+            client.delete_collection_source(source_id)
+          }.to raise_error(ArgumentError, "source_id must be a non-empty string")
+        end
+      end
+
+      it "handles an unknown source (404)" do
+        stub_request(:delete, api_uri('/v1/collections/sources/nope'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.delete_collection_source("nope") }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("404") }
+        )
+      end
+    end
   end
 end
