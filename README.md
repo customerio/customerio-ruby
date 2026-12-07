@@ -1058,6 +1058,39 @@ end
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_newsletters`.
 
+### Update one-time send variants, translations and A/B test groups
+
+You can change the content of a one-time send (newsletter) before it's sent, add and remove its translations, and add A/B test groups using the `APIClient`. Ids are numeric, as an Integer or a String of digits, like for the reads above. A sent newsletter can't be changed.
+
+* `update_newsletter_content(newsletter_id, content_id, data)`: change one content variant. `data` is a Hash of the fields to change, like `{ subject: "This week", body: "..." }`; only the fields you send change. Returns `{ "content" => {...} }`.
+* `create_newsletter_language(newsletter_id, data)`: add a translation. `data` holds the new variant's `:language` and its content, like `{ language: "fr", subject: "...", body: "..." }`; content you leave out is copied from the default variant untranslated. Returns `{ "newsletter" => {...} }`, with the new variant in `content_ids`.
+* `update_newsletter_language(newsletter_id, language, data)`: change the variant in one language, like `update_newsletter_content`. An empty `language` updates the default language. Returns `{ "content" => {...} }`.
+* `delete_newsletter_language(newsletter_id, language)`: remove a translation. The default language can't be removed, so `language` can't be empty. Returns `nil`.
+* `get_newsletter_test_groups(newsletter_id)`: the newsletter's A/B test groups, with the content ids of each.
+* `create_newsletter_test_group(newsletter_id)`: add an A/B test group, a copy of the current content. Returns `{ "newsletter" => {...} }`.
+* `get_newsletter_test_group_language`, `create_newsletter_test_group_language`, `update_newsletter_test_group_language` and `delete_newsletter_test_group_language`: the same translation calls for one test group, with the `test_group_id` after the `newsletter_id`, like `get_newsletter_test_group_language(newsletter_id, test_group_id, language)`. A newsletter with more than one test group needs these instead of the calls without a test group.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  newsletter = client.create_newsletter_language(5, language: "fr", subject: "Cette semaine", body: "<p>Bonjour</p>")
+  puts newsletter["newsletter"]["content_ids"]
+
+  client.update_newsletter_language(5, "fr", subject: "Nouveau cette semaine")
+  client.delete_newsletter_language(5, "fr")
+
+  client.get_newsletter_test_groups(5)["test_groups"].each do |group|
+    content = client.get_newsletter_test_group_language(5, group["id"], "")
+    puts group["name"], content["content"]["subject"]
+  end
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:

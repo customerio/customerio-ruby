@@ -5163,5 +5163,536 @@ describe Customerio::APIClient do
         }.to raise_error(ArgumentError, "options must be a hash")
       end
     end
+
+    describe "#get_newsletter_test_groups" do
+      let(:test_groups_body) do
+        { test_groups: [{ id: 1, name: "A", label: "Variant A", winner: false, content_ids: [11, 12] }] }
+      end
+
+      it "sends a GET request to the test groups path" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/test_groups'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: test_groups_body.to_json, headers: {})
+
+        expect(client.get_newsletter_test_groups(5)).to eq(JSON.parse(test_groups_body.to_json))
+        expect(client.get_newsletter_test_groups("5")).to eq(JSON.parse(test_groups_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the newsletter id is not a whole number" do
+        [nil, "", "abc", "5/../1", 1.5, -5].each do |newsletter_id|
+          expect {
+            client.get_newsletter_test_groups(newsletter_id)
+          }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+        end
+      end
+
+      it "handles not found (404)" do
+        stub_request(:get, api_uri('/v1/newsletters/5/test_groups'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_newsletter_test_groups(5) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_newsletter_test_group_language" do
+      it "sends a GET request to the test group language path" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/test_group/1/language/fr'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        expect(client.get_newsletter_test_group_language(5, 1, "fr")).to eq(JSON.parse(content_body.to_json))
+        expect(client.get_newsletter_test_group_language("5", "1", "fr")).to eq(JSON.parse(content_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "accepts test group 0" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/test_group/0/language/fr'))
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        client.get_newsletter_test_group_language(5, 0, "fr")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "escapes the language" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/test_group/1/language/x%2F..%3Fa%20b'))
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        client.get_newsletter_test_group_language(5, 1, "x/..?a b")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "asks for the default language when the language is empty" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/test_group/1/language/'))
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        client.get_newsletter_test_group_language(5, 1, "")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_newsletter_test_group_language("abc", 1, "fr")
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+
+        [nil, "", "abc", "1/../2", 1.5, -1].each do |test_group_id|
+          expect {
+            client.get_newsletter_test_group_language(5, test_group_id, "fr")
+          }.to raise_error(ArgumentError, "test_group_id must be a whole number")
+        end
+
+        [nil, :fr, 1].each do |language|
+          expect {
+            client.get_newsletter_test_group_language(5, 1, language)
+          }.to raise_error(ArgumentError, "language must be a string")
+        end
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        err_json = { errors: [{ detail: "newsletter 5 test group 1 does not have de language variant", status: "400" }] }.to_json
+
+        stub_request(:get, api_uri('/v1/newsletters/5/test_group/1/language/de'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.get_newsletter_test_group_language(5, 1, "de") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("newsletter 5 test group 1 does not have de language variant")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#update_newsletter_content" do
+      let(:data) { { subject: "This week", body: "<p>Hello</p>" } }
+
+      it "sends a PUT request with the data to the content path" do
+        stub = stub_request(:put, api_uri('/v1/newsletters/5/contents/11'))
+          .with(headers: request_headers, body: data)
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        expect(client.update_newsletter_content(5, 11, data)).to eq(JSON.parse(content_body.to_json))
+        expect(client.update_newsletter_content("5", "11", data)).to eq(JSON.parse(content_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends only the fields given" do
+        stub = stub_request(:put, api_uri('/v1/newsletters/5/contents/11'))
+          .with(body: { subject: "New subject" })
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        client.update_newsletter_content(5, 11, subject: "New subject")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "", "abc", "5/../1", 1.5, -5].each do |newsletter_id|
+          expect {
+            client.update_newsletter_content(newsletter_id, 11, data)
+          }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+        end
+
+        expect {
+          client.update_newsletter_content(5, "11/..", data)
+        }.to raise_error(ArgumentError, "content_id must be a whole number")
+
+        [nil, "body", []].each do |bad|
+          expect {
+            client.update_newsletter_content(5, 11, bad)
+          }.to raise_error(ArgumentError, "data must be a hash")
+        end
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        err_json = { errors: [{ detail: "cannot edit content of a sent newsletter", status: "400" }] }.to_json
+
+        stub_request(:put, api_uri('/v1/newsletters/5/contents/11'))
+          .with(body: data)
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.update_newsletter_content(5, 11, data) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("cannot edit content of a sent newsletter")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#create_newsletter_language" do
+      let(:data) { { language: "fr", subject: "Cette semaine", body: "<p>Bonjour</p>" } }
+
+      it "sends a POST request with the data to the language path" do
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/language'))
+          .with(headers: request_headers, body: data)
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        expect(client.create_newsletter_language(5, data)).to eq(JSON.parse(newsletter_body.to_json))
+        expect(client.create_newsletter_language("5", data)).to eq(JSON.parse(newsletter_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends the data as given" do
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/language'))
+          .with(body: { language: "de" })
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        client.create_newsletter_language(5, language: "de")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "", "abc", "5/../1", 1.5, -5].each do |newsletter_id|
+          expect {
+            client.create_newsletter_language(newsletter_id, data)
+          }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+        end
+
+        [nil, "fr", []].each do |bad|
+          expect {
+            client.create_newsletter_language(5, bad)
+          }.to raise_error(ArgumentError, "data must be a hash")
+        end
+      end
+
+      it "handles validation errors (422)" do
+        err_json = { errors: [{ detail: "language is required", status: "422" }] }.to_json
+
+        stub_request(:post, api_uri('/v1/newsletters/5/language'))
+          .to_return(status: 422, body: err_json, headers: {})
+
+        expect { client.create_newsletter_language(5, subject: "Hi") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("422")
+          }
+        )
+      end
+    end
+
+    describe "#update_newsletter_language" do
+      let(:data) { { subject: "Cette semaine", body: "<p>Bonjour</p>" } }
+
+      it "sends a PUT request with the data to the language path" do
+        stub = stub_request(:put, api_uri('/v1/newsletters/5/language/fr'))
+          .with(headers: request_headers, body: data)
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        expect(client.update_newsletter_language(5, "fr", data)).to eq(JSON.parse(content_body.to_json))
+        expect(client.update_newsletter_language("5", "fr", data)).to eq(JSON.parse(content_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "escapes the language" do
+        stub = stub_request(:put, api_uri('/v1/newsletters/5/language/x%2F..%3Fa%20b'))
+          .with(body: data)
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        client.update_newsletter_language(5, "x/..?a b", data)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "updates the default language when the language is empty" do
+        stub = stub_request(:put, api_uri('/v1/newsletters/5/language/'))
+          .with(body: data)
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        client.update_newsletter_language(5, "", data)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.update_newsletter_language("abc", "fr", data)
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+
+        [nil, :fr, 1].each do |language|
+          expect {
+            client.update_newsletter_language(5, language, data)
+          }.to raise_error(ArgumentError, "language must be a string")
+        end
+
+        expect {
+          client.update_newsletter_language(5, "fr", nil)
+        }.to raise_error(ArgumentError, "data must be a hash")
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        err_json = { errors: [{ detail: "newsletter 5 does not have de language variant", status: "400" }] }.to_json
+
+        stub_request(:put, api_uri('/v1/newsletters/5/language/de'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.update_newsletter_language(5, "de", data) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("newsletter 5 does not have de language variant")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#delete_newsletter_language" do
+      it "sends a DELETE request to the language path and returns nil on 204" do
+        stub = stub_request(:delete, api_uri('/v1/newsletters/5/language/fr'))
+          .with(headers: get_request_headers)
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.delete_newsletter_language(5, "fr")).to be_nil
+        expect(client.delete_newsletter_language("5", "fr")).to be_nil
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:delete, api_uri('/v1/newsletters/5/language/fr'))
+          .to_return(status: 204, body: "", headers: {})
+
+        client.delete_newsletter_language(5, "fr")
+
+        expect(
+          a_request(:delete, api_uri('/v1/newsletters/5/language/fr')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "escapes the language" do
+        stub = stub_request(:delete, api_uri('/v1/newsletters/5/language/x%2F..%3Fa%20b'))
+          .to_return(status: 204, body: "", headers: {})
+
+        client.delete_newsletter_language(5, "x/..?a b")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.delete_newsletter_language("abc", "fr")
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+
+        [nil, "", "  ", :fr, 1].each do |language|
+          expect {
+            client.delete_newsletter_language(5, language)
+          }.to raise_error(ArgumentError, "language must be a non-empty string")
+        end
+      end
+
+      it "handles not found (404)" do
+        stub_request(:delete, api_uri('/v1/newsletters/5/language/de'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.delete_newsletter_language(5, "de") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#create_newsletter_test_group" do
+      it "sends a POST request with no body to the test groups path" do
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/test_groups'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        expect(client.create_newsletter_test_group(5)).to eq(JSON.parse(newsletter_body.to_json))
+        expect(client.create_newsletter_test_group("5")).to eq(JSON.parse(newsletter_body.to_json))
+        expect(stub).to have_been_requested.twice
+        expect(
+          a_request(:post, api_uri('/v1/newsletters/5/test_groups')).with { |request|
+            request.body.to_s.empty? && request.headers["Content-Type"] != "application/json"
+          }
+        ).to have_been_made.twice
+      end
+
+      it "raises an error when the newsletter id is not a whole number" do
+        [nil, "", "abc", "5/../1", 1.5, -5].each do |newsletter_id|
+          expect {
+            client.create_newsletter_test_group(newsletter_id)
+          }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+        end
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        err_json = { errors: [{ detail: "cannot add test groups to a sent newsletter", status: "400" }] }.to_json
+
+        stub_request(:post, api_uri('/v1/newsletters/5/test_groups'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.create_newsletter_test_group(5) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("cannot add test groups to a sent newsletter")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#create_newsletter_test_group_language" do
+      let(:data) { { language: "fr", subject: "Cette semaine", body: "<p>Bonjour</p>" } }
+
+      it "sends a POST request with the data to the test group language path" do
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/test_group/1/language'))
+          .with(headers: request_headers, body: data)
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        expect(client.create_newsletter_test_group_language(5, 1, data)).to eq(JSON.parse(newsletter_body.to_json))
+        expect(client.create_newsletter_test_group_language("5", "1", data)).to eq(JSON.parse(newsletter_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.create_newsletter_test_group_language("abc", 1, data)
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+
+        [nil, "", "abc", "1/../2", 1.5, -1].each do |test_group_id|
+          expect {
+            client.create_newsletter_test_group_language(5, test_group_id, data)
+          }.to raise_error(ArgumentError, "test_group_id must be a whole number")
+        end
+
+        [nil, "fr", []].each do |bad|
+          expect {
+            client.create_newsletter_test_group_language(5, 1, bad)
+          }.to raise_error(ArgumentError, "data must be a hash")
+        end
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        err_json = { errors: [{ detail: "newsletter 5 does not have test group 9", status: "400" }] }.to_json
+
+        stub_request(:post, api_uri('/v1/newsletters/5/test_group/9/language'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.create_newsletter_test_group_language(5, 9, data) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("newsletter 5 does not have test group 9")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#update_newsletter_test_group_language" do
+      let(:data) { { subject: "Cette semaine" } }
+
+      it "sends a PUT request with the data to the test group language path" do
+        stub = stub_request(:put, api_uri('/v1/newsletters/5/test_group/1/language/fr'))
+          .with(headers: request_headers, body: data)
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        expect(client.update_newsletter_test_group_language(5, 1, "fr", data)).to eq(JSON.parse(content_body.to_json))
+        expect(client.update_newsletter_test_group_language("5", "1", "fr", data))
+          .to eq(JSON.parse(content_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "escapes the language" do
+        stub = stub_request(:put, api_uri('/v1/newsletters/5/test_group/1/language/x%2F..%3Fa%20b'))
+          .with(body: data)
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        client.update_newsletter_test_group_language(5, 1, "x/..?a b", data)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "updates the default language when the language is empty" do
+        stub = stub_request(:put, api_uri('/v1/newsletters/5/test_group/1/language/'))
+          .with(body: data)
+          .to_return(status: 200, body: content_body.to_json, headers: {})
+
+        client.update_newsletter_test_group_language(5, 1, "", data)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.update_newsletter_test_group_language("abc", 1, "fr", data)
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+
+        expect {
+          client.update_newsletter_test_group_language(5, "1/..", "fr", data)
+        }.to raise_error(ArgumentError, "test_group_id must be a whole number")
+
+        [nil, :fr, 1].each do |language|
+          expect {
+            client.update_newsletter_test_group_language(5, 1, language, data)
+          }.to raise_error(ArgumentError, "language must be a string")
+        end
+
+        expect {
+          client.update_newsletter_test_group_language(5, 1, "fr", "subject")
+        }.to raise_error(ArgumentError, "data must be a hash")
+      end
+    end
+
+    describe "#delete_newsletter_test_group_language" do
+      it "sends a DELETE request to the test group language path and returns nil on 204" do
+        stub = stub_request(:delete, api_uri('/v1/newsletters/5/test_group/1/language/fr'))
+          .with(headers: get_request_headers)
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.delete_newsletter_test_group_language(5, 1, "fr")).to be_nil
+        expect(client.delete_newsletter_test_group_language("5", "1", "fr")).to be_nil
+        expect(stub).to have_been_requested.twice
+        expect(
+          a_request(:delete, api_uri('/v1/newsletters/5/test_group/1/language/fr')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made.twice
+      end
+
+      it "escapes the language" do
+        stub = stub_request(:delete, api_uri('/v1/newsletters/5/test_group/1/language/x%2F..%3Fa%20b'))
+          .to_return(status: 204, body: "", headers: {})
+
+        client.delete_newsletter_test_group_language(5, 1, "x/..?a b")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.delete_newsletter_test_group_language("abc", 1, "fr")
+        }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+
+        expect {
+          client.delete_newsletter_test_group_language(5, nil, "fr")
+        }.to raise_error(ArgumentError, "test_group_id must be a whole number")
+
+        [nil, "", "  ", :fr, 1].each do |language|
+          expect {
+            client.delete_newsletter_test_group_language(5, 1, language)
+          }.to raise_error(ArgumentError, "language must be a non-empty string")
+        end
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        err_json = { errors: [{ detail: "newsletter 5 does not have test group 9", status: "400" }] }.to_json
+
+        stub_request(:delete, api_uri('/v1/newsletters/5/test_group/9/language/fr'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.delete_newsletter_test_group_language(5, 9, "fr") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("newsletter 5 does not have test group 9")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
   end
 end
