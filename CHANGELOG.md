@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.8.0](https://github.com/customerio/customerio-ruby/compare/v6.7.0...v6.8.0) (2026-12-07)
+
+
+### Features
+
+* **api:** accept unique on get_newsletter_content_metrics_links ([#201](https://github.com/customerio/customerio-ruby/issues/201)) ([7d72e0c](https://github.com/customerio/customerio-ruby/commit/7d72e0c3dfd9cb8a37a38504d8be0fc5e5f92f32))
+
 ## [6.7.0](https://github.com/customerio/customerio-ruby/compare/v6.6.0...v6.7.0) (2026-12-07)
 
 
