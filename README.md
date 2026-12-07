@@ -1349,11 +1349,11 @@ Options:
 Payloads are Hashes with the API's camelCase field names (`userId`, `anonymousId`, `groupId`, `previousId`, `messageId`), unlike the rest of this gem. Each call gets a `messageId` (a UUID), a `timestamp` (now, in ISO 8601) and `context.library` when you leave them out; values you pass win, so you can set your own `messageId` or backfill with a past `timestamp`. A Time, DateTime or Date `timestamp` is sent as ISO 8601 in UTC, a Date as midnight UTC.
 
 * `identify(payload)`: add or update a person and their `traits`. Needs `userId` or `anonymousId`.
-* `track(payload)`: record an `event` with optional `properties`. Needs `userId` or `anonymousId`, and `event`.
+* `track(payload)`: record an `event` for a person, or for the group `groupId`, with optional `properties`. Needs `userId`, `anonymousId` or `groupId`, and `event`.
 * `page(payload)` and `screen(payload)`: record a page or screen view, with optional `name`, `category` and `properties`. Need `userId` or `anonymousId`.
-* `group(payload)`: associate a person with the group or object `groupId`, with optional `traits`. Needs `userId` or `anonymousId`, and `groupId`.
-* `alias(payload)`: merge the identity `previousId` into `userId`. Needs both.
-* `batch(items)`: send up to 500KB of calls in one request. Each item is a payload with a `type` of `"identify"`, `"track"`, `"page"`, `"screen"`, `"group"` or `"alias"`.
+* `group(payload)`: send the group or object `groupId` with optional `traits`, and associate the person `userId` or `anonymousId` with it when one is given. Needs `groupId`.
+* `alias(payload)`: merge the identity `previousId` into `userId` or `anonymousId`. Needs `userId` or `anonymousId`, and `previousId`.
+* `batch(items)`: send up to 500KB of calls in one request. Each item is a payload with a `type` of `"identify"`, `"track"`, `"page"`, `"screen"`, `"group"` or `"alias"`, and needs the same fields as that call. An item that doesn't raises `ArgumentError` naming its index, like `items[2]: groupId is required`, before anything is sent.
 
 Each method returns the parsed JSON response and raises `Customerio::InvalidResponse` on a non-2xx answer.
 
