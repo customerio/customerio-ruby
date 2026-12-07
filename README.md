@@ -604,7 +604,7 @@ You can also schedule the send, let it expire, pace it, or narrow the audience. 
 request = Customerio::TriggerBroadcastRequest.new(
   broadcast_id: 12,
   ids: ["person_1", "person_2"],
-  scheduled_at: 1796128200,
+  scheduled_at: Time.now.to_i + 3600,
   expires_after: 3600,
   rate_limit: { rate: 1000, period: "hour" },
   filter: { device_attribute: { field: "id", operator: "exists" } },

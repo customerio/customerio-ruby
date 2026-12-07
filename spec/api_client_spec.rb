@@ -621,8 +621,8 @@ describe Customerio::APIClient do
               { device_attribute: { field: "platform", operator: "eq", value: "ios" } },
             ],
           },
+          { not: { device_attribute: { field: "id", operator: "exists", inverse: true } } },
         ],
-        not: { device_attribute: { field: "id", operator: "exists", inverse: true } },
       }
 
       req = Customerio::TriggerBroadcastRequest.new(
