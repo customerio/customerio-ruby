@@ -5694,5 +5694,242 @@ describe Customerio::APIClient do
         )
       end
     end
+
+    describe "#create_newsletter" do
+      let(:data) do
+        {
+          name: "Weekly update",
+          type: "email",
+          recipients: { and: [{ or: [{ segment: { id: 7 } }] }] },
+          subject: "This week",
+          body: "<p>Hi</p>",
+        }
+      end
+
+      it "sends a POST request with the data to the newsletters path" do
+        stub = stub_request(:post, api_uri('/v1/newsletters'))
+          .with(headers: request_headers, body: json(data))
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        expect(client.create_newsletter(data)).to eq(JSON.parse(newsletter_body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends every field as given" do
+        input = data.merge(send_now: true, subscription_topic_id: 2, rate_limit_email_rate: 500, rate_limit_time_period: 60)
+        stub = stub_request(:post, api_uri('/v1/newsletters'))
+          .with(body: json(input))
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        client.create_newsletter(input)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "accepts string keys" do
+        input = JSON.parse(data.to_json)
+        stub = stub_request(:post, api_uri('/v1/newsletters'))
+          .with(body: json(data))
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        client.create_newsletter(input)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the data is not a hash" do
+        [nil, "data", [data]].each do |bad|
+          expect {
+            client.create_newsletter(bad)
+          }.to raise_error(ArgumentError, "data must be a hash")
+        end
+      end
+
+      it "raises an error when the name is not a non-empty string" do
+        [nil, "", 4, :weekly].each do |bad|
+          expect {
+            client.create_newsletter(data.merge(name: bad))
+          }.to raise_error(ArgumentError, "name must be a non-empty string")
+        end
+
+        expect {
+          client.create_newsletter(data.except(:name))
+        }.to raise_error(ArgumentError, "name must be a non-empty string")
+      end
+
+      it "handles validation errors (422)" do
+        err_json = { errors: [{ detail: "one of \"recipients\" or \"recipient_file_url\" is required", status: "422" }] }.to_json
+
+        stub_request(:post, api_uri('/v1/newsletters'))
+          .to_return(status: 422, body: err_json, headers: {})
+
+        expect { client.create_newsletter(data.except(:recipients)) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq(err_json)
+            expect(error.code).to eq("422")
+          }
+        )
+      end
+    end
+
+    describe "#delete_newsletter" do
+      it "sends a DELETE request to the newsletter path and returns nil on 204" do
+        stub = stub_request(:delete, api_uri('/v1/newsletters/5'))
+          .with(headers: get_request_headers)
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.delete_newsletter(5)).to be_nil
+        expect(client.delete_newsletter("5")).to be_nil
+        expect(stub).to have_been_requested.twice
+        expect(
+          a_request(:delete, api_uri('/v1/newsletters/5')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made.twice
+      end
+
+      it "raises an error when the newsletter id is not a whole number" do
+        [nil, "", "abc", "5/../1", 1.5, -5].each do |newsletter_id|
+          expect {
+            client.delete_newsletter(newsletter_id)
+          }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+        end
+      end
+
+      it "handles not found (404)" do
+        stub_request(:delete, api_uri('/v1/newsletters/9'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.delete_newsletter(9) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#send_newsletter" do
+      it "sends a POST request with an empty object to the send path" do
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/send'))
+          .with(headers: request_headers, body: "{}")
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        expect(client.send_newsletter(5)).to eq(JSON.parse(newsletter_body.to_json))
+        expect(client.send_newsletter("5", {})).to eq(JSON.parse(newsletter_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends the data as given" do
+        data = { rate_limit_email_rate: 1000, rate_limit_time_period: 3600, rate_limit_spread: true, expires_after: 21600 }
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/send'))
+          .with(headers: request_headers, body: json(data))
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        client.send_newsletter(5, data)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "", "abc", "5/../1", 1.5, -5].each do |newsletter_id|
+          expect {
+            client.send_newsletter(newsletter_id)
+          }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+        end
+
+        [nil, "now", []].each do |bad|
+          expect {
+            client.send_newsletter(5, bad)
+          }.to raise_error(ArgumentError, "data must be a hash")
+        end
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        err_json = { errors: [{ detail: "newsletter has already been sent", status: "400" }] }.to_json
+
+        stub_request(:post, api_uri('/v1/newsletters/5/send'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.send_newsletter(5) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("newsletter has already been sent")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#schedule_newsletter" do
+      let(:data) { { scheduled_at: 1719849600, timezone: "America/New_York" } }
+
+      it "sends a POST request with the data to the schedule path" do
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/schedule'))
+          .with(headers: request_headers, body: json(data))
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        expect(client.schedule_newsletter(5, data)).to eq(JSON.parse(newsletter_body.to_json))
+        expect(client.schedule_newsletter("5", data)).to eq(JSON.parse(newsletter_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends the data as given" do
+        input = data.merge(tz_match_enabled: true, rate_limit_email_rate: 500, rate_limit_time_period: 60)
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/schedule'))
+          .with(body: json(input))
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        client.schedule_newsletter(5, input)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "sends a deschedule (scheduled_at 0) with string keys" do
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/schedule'))
+          .with(body: json(scheduled_at: 0))
+          .to_return(status: 200, body: newsletter_body.to_json, headers: {})
+
+        client.schedule_newsletter(5, "scheduled_at" => 0)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "", "abc", "5/../1", 1.5, -5].each do |newsletter_id|
+          expect {
+            client.schedule_newsletter(newsletter_id, data)
+          }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+        end
+
+        [nil, "tomorrow", []].each do |bad|
+          expect {
+            client.schedule_newsletter(5, bad)
+          }.to raise_error(ArgumentError, "data must be a hash")
+        end
+
+        [nil, "1719849600", 1.5, Time.at(1719849600)].each do |bad|
+          expect {
+            client.schedule_newsletter(5, data.merge(scheduled_at: bad))
+          }.to raise_error(ArgumentError, "scheduled_at must be an integer")
+        end
+
+        expect {
+          client.schedule_newsletter(5, timezone: "America/New_York")
+        }.to raise_error(ArgumentError, "scheduled_at must be an integer")
+      end
+
+      it "handles validation errors (422)" do
+        err_json = { errors: [{ detail: "timezone is required", status: "422" }] }.to_json
+
+        stub_request(:post, api_uri('/v1/newsletters/5/schedule'))
+          .to_return(status: 422, body: err_json, headers: {})
+
+        expect { client.schedule_newsletter(5, scheduled_at: 1719849600) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq(err_json)
+            expect(error.code).to eq("422")
+          }
+        )
+      end
+    end
   end
 end
