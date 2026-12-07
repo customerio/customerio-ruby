@@ -1,5 +1,23 @@
 # Changelog
 
+## [6.6.0](https://github.com/customerio/customerio-ruby/compare/v6.5.0...v6.6.0) (2026-12-07)
+
+
+### Features
+
+* **api:** add campaign action updates and broadcast trigger status, errors and cancel ([#186](https://github.com/customerio/customerio-ruby/issues/186)) ([aeeb9a0](https://github.com/customerio/customerio-ruby/commit/aeeb9a0a0b7b9d29693edbba657b8e0905788419))
+* **api:** add campaign list, lookup, metrics and message requests ([#185](https://github.com/customerio/customerio-ruby/issues/185)) ([9bd4b69](https://github.com/customerio/customerio-ruby/commit/9bd4b69b0fb1c8f385061a60ea2aadbb6baebe1a))
+* **api:** add one-time send (newsletter) reads ([#187](https://github.com/customerio/customerio-ruby/issues/187)) ([48d5dc6](https://github.com/customerio/customerio-ruby/commit/48d5dc670523b0a68054adaf49999a0bd68a3a5e))
+* **api:** add reporting webhook list, get, create, update and delete requests ([#184](https://github.com/customerio/customerio-ruby/issues/184)) ([71a1627](https://github.com/customerio/customerio-ruby/commit/71a16273c3e5e7bf5c029ff2e06f06dfb108f0b0))
+* **api:** add snippet list, create, update and delete requests ([#183](https://github.com/customerio/customerio-ruby/issues/183)) ([e78b9f7](https://github.com/customerio/customerio-ruby/commit/e78b9f725918c93aee86f337460303337266ff0a))
+* **api:** add workspace activity list request ([#181](https://github.com/customerio/customerio-ruby/issues/181)) ([f706cb8](https://github.com/customerio/customerio-ruby/commit/f706cb86519d9ea1c998e340c29b914a5c9ad539))
+* **api:** add workspace message list and lookup requests ([#182](https://github.com/customerio/customerio-ruby/issues/182)) ([f02bcab](https://github.com/customerio/customerio-ruby/commit/f02bcabd052330884faf65f395db4de4b8fb8cea))
+
+
+### Bug Fixes
+
+* **broadcasts:** correct the trigger filter spec, expiry comment and readme schedule example ([#180](https://github.com/customerio/customerio-ruby/issues/180)) ([9a60faa](https://github.com/customerio/customerio-ruby/commit/9a60faa07b2ef86f2422f1be360df77fb7824315))
+
 ## [6.5.0](https://github.com/customerio/customerio-ruby/compare/v6.4.0...v6.5.0) (2026-12-04)
 
 
