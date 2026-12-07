@@ -7296,4 +7296,181 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "sender identities" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:sender_identity) do
+      {
+        id: 4534,
+        deduplicate_id: "4534:1478035647",
+        name: "Cher Ami",
+        email: "test@example.com",
+        phone: "",
+        address: "Cher Ami <test@example.com>",
+        template_type: "email",
+        auto_generated: false,
+        hidden: false,
+      }
+    end
+
+    describe "#list_sender_identities" do
+      it "sends a GET request to the sender identities path with no query string" do
+        body = { sender_identities: [sender_identity], next: "NDUzNA==" }
+
+        stub = stub_request(:get, api_uri('/v1/sender_identities'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_sender_identities).to eq(JSON.parse(body.to_json))
+        expect(client.list_sender_identities({})).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/sender_identities'))
+          .to_return(status: 200, body: { sender_identities: [], next: "" }.to_json, headers: {})
+
+        client.list_sender_identities
+
+        expect(
+          a_request(:get, api_uri('/v1/sender_identities')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "sends start, limit, sort and hidden as a query string, drops other keys and nil values" do
+        stub = stub_request(:get, api_uri('/v1/sender_identities'))
+          .with(headers: get_request_headers, query: { start: "NDUzNA==", limit: "2", sort: "desc", hidden: "true" })
+          .to_return(status: 200, body: { sender_identities: [], next: "" }.to_json, headers: {})
+
+        client.list_sender_identities(start: "NDUzNA==", limit: 2, sort: "desc", hidden: true, type: "email")
+        client.list_sender_identities(start: "NDUzNA==", limit: 2, sort: "desc", hidden: true, name: nil)
+
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends hidden: false as false" do
+        stub = stub_request(:get, api_uri('/v1/sender_identities'))
+          .with(headers: get_request_headers, query: { hidden: "false" })
+          .to_return(status: 200, body: { sender_identities: [], next: "" }.to_json, headers: {})
+
+        client.list_sender_identities(hidden: false)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "does not send a nil hidden" do
+        stub = stub_request(:get, api_uri('/v1/sender_identities'))
+          .with(headers: get_request_headers, query: { limit: "5" })
+          .to_return(status: 200, body: { sender_identities: [], next: "" }.to_json, headers: {})
+
+        client.list_sender_identities(limit: 5, hidden: nil)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when options is not a hash" do
+        expect {
+          client.list_sender_identities("limit=2")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles other failures (5xx)" do
+        stub_request(:get, api_uri('/v1/sender_identities'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_sender_identities }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#get_sender_identity" do
+      it "sends a GET request to the sender identity path" do
+        body = { sender_identity: sender_identity }
+
+        stub = stub_request(:get, api_uri('/v1/sender_identities/4534'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_sender_identity(4534)).to eq(JSON.parse(body.to_json))
+        expect(client.get_sender_identity("4534")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the sender id is not a whole number" do
+        [nil, "", "abc", "4534/used_by", "1.5", 1.5, -4534, "4534\n"].each do |sender_id|
+          expect {
+            client.get_sender_identity(sender_id)
+          }.to raise_error(ArgumentError, "sender_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/sender_identities/4534'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_sender_identity(4534) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_sender_identity_used_by" do
+      it "sends a GET request to the used_by path" do
+        body = { campaigns: [3, 7], sent_newsletters: [12], draft_newsletters: [] }
+
+        stub = stub_request(:get, api_uri('/v1/sender_identities/4534/used_by'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_sender_identity_used_by(4534)).to eq(JSON.parse(body.to_json))
+        expect(client.get_sender_identity_used_by("4534")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/sender_identities/4534/used_by'))
+          .to_return(status: 200, body: { campaigns: [], sent_newsletters: [], draft_newsletters: [] }.to_json, headers: {})
+
+        client.get_sender_identity_used_by(4534)
+
+        expect(
+          a_request(:get, api_uri('/v1/sender_identities/4534/used_by')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "raises an error when the sender id is not a whole number" do
+        [nil, "", "abc", "1.5", 1.5, -4534].each do |sender_id|
+          expect {
+            client.get_sender_identity_used_by(sender_id)
+          }.to raise_error(ArgumentError, "sender_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/sender_identities/4534/used_by'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_sender_identity_used_by(4534) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+  end
 end
