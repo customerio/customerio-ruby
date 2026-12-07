@@ -1550,7 +1550,10 @@ module Customerio
     # Replaces all of a collection's rows, by its numeric id. content is an
     # Array of row Hashes, sent as a JSON array; include every row to keep.
     # Returns the parsed response, `{ "collection" => {...} }`, with the
-    # updated `schema`.
+    # updated `schema`. When the replace doesn't finish in time, the API
+    # queues it and answers 202 with
+    # `{ "collection" => {...}, "write" => { "id" => ..., "state" => ... } }`;
+    # read its result with #get_collection_write.
     def update_collection_content(collection_id, content)
       validate_whole_number!(collection_id, "collection_id")
       raise ArgumentError, "content must be an array" unless content.is_a?(Array)
