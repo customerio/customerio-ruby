@@ -839,6 +839,38 @@ end
 
 With the one-key client, this call is on `cio.api_client`, like `cio.api_client.list_activities(limit: 10)`.
 
+### Read messages
+
+You can read the deliveries (individual messages) across your workspace using the `APIClient`. A `message_id` is a delivery's `id` String, like the `id` of an item from `list_messages`.
+
+* `list_messages(options = {})`: deliveries newest first, with their metrics, 50 at a time. Without `:start_ts` and `:end_ts` it covers the last 6 months. Every `options` key is optional: `:start` (the `next` cursor from the previous page) and `:limit`, up to 1000; `:type`, a channel like `"email"`; `:metric`, like `"delivered"`; `:drafts` (`true` lists drafts instead of sent messages); one of `:campaign_id`, `:newsletter_id` or `:action_id`; `:start_ts` and `:end_ts` (Unix seconds); and `:get_tracked_responses` (`true` adds in-app survey responses).
+* `get_message(message_id, options = {})`: one delivery and its metrics. `options` takes `:get_tracked_responses`.
+* `get_archived_message(message_id)`: the archived copy of what was sent, like its recipient, subject and body. This call is limited to 100 a day.
+
+Each call returns the parsed response, and other `options` keys are not sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  page = client.list_messages(campaign_id: 23, metric: "delivered", limit: 100)
+  page["messages"].each { |message| puts message["id"], message["created"] }
+
+  more = client.list_messages(campaign_id: 23, metric: "delivered", limit: 100, start: page["next"])
+  puts more["messages"].length
+
+  id = page["messages"].first["id"]
+  puts client.get_message(id, get_tracked_responses: true)["message"]["metrics"]
+  puts client.get_archived_message(id)["archived_message"]["subject"]
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_messages(limit: 10)`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:

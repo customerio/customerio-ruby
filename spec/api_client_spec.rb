@@ -3201,4 +3201,216 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "messages" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:message_id) { "ag1q6QWq6QUBAAF4_CGoeVX7mFkDbRFu7ek=" }
+    let(:message) do
+      {
+        id: "ag1q6QWq6QUBAAF4_CGoeVX7mFkDbRFu7ek=", action_id: 215, campaign_id: 23, customer_id: "5",
+        recipient: "person@example.com", subject: "Hello", metrics: { sent: 1619137768 }, created: 1619137767,
+        type: "email", forgotten: false,
+      }
+    end
+
+    describe "#list_messages" do
+      let(:body) { { messages: [message], next: "djJmb28=" } }
+
+      it "sends a GET request to the messages path with no query string" do
+        stub = stub_request(:get, api_uri('/v1/messages'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_messages).to eq(JSON.parse(body.to_json))
+        expect(client.list_messages({})).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/messages'))
+          .to_return(status: 200, body: { messages: [], next: "" }.to_json, headers: {})
+
+        client.list_messages
+        expect(
+          a_request(:get, api_uri('/v1/messages')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "sends every filter it knows as a query string" do
+        stub = stub_request(:get, api_uri('/v1/messages'))
+          .with(
+            headers: get_request_headers,
+            query: {
+              start: "djJmb28=", limit: "2", type: "email", metric: "delivered", drafts: "true",
+              campaign_id: "23", newsletter_id: "7", action_id: "215", start_ts: "1717200000",
+              end_ts: "1719800000", get_tracked_responses: "true",
+            },
+          )
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.list_messages(
+          start: "djJmb28=", limit: 2, type: "email", metric: "delivered", drafts: true,
+          campaign_id: 23, newsletter_id: 7, action_id: 215, start_ts: 1717200000,
+          end_ts: 1719800000, get_tracked_responses: true,
+        )
+
+        expect(stub).to have_been_requested
+      end
+
+      it "escapes the start cursor in the query string" do
+        stub = stub_request(:get, api_uri('/v1/messages?start=djJ%2Bmb28%3D'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.list_messages(start: "djJ+mb28=")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "sends drafts and get_tracked_responses false as false" do
+        stub = stub_request(:get, api_uri('/v1/messages?drafts=false&get_tracked_responses=false'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.list_messages(drafts: false, get_tracked_responses: false)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "leaves out options that are nil and keys it doesn't know" do
+        stub = stub_request(:get, api_uri('/v1/messages?limit=10'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.list_messages(
+          start: nil, limit: 10, state: "sent", transactional_id: 3, associations: true, "type" => "email",
+        )
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when options is not a hash" do
+        expect {
+          client.list_messages("type=email")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles bad requests (400) with the meta shape" do
+        stub_request(:get, api_uri('/v1/messages?campaign_id=23&newsletter_id=7'))
+          .to_return(status: 400, body: { meta: { error: "must only specify one" } }.to_json, headers: {})
+
+        expect { client.list_messages(campaign_id: 23, newsletter_id: 7) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("must only specify one")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#get_message" do
+      let(:body) { { message: message } }
+
+      it "sends a GET request to the message path with the id escaped" do
+        stub = stub_request(:get, api_uri('/v1/messages/ag1q6QWq6QUBAAF4_CGoeVX7mFkDbRFu7ek%3D'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_message(message_id)).to eq(JSON.parse(body.to_json))
+        expect(client.get_message(message_id, {})).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "escapes slashes and plus signs in the id" do
+        stub = stub_request(:get, api_uri('/v1/messages/ab%2Fcd%2Bef%3D'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_message("ab/cd+ef=")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "sends get_tracked_responses as true or false, and no other keys" do
+        yes = stub_request(:get, api_uri('/v1/messages/ag1q6QWq6QUBAAF4_CGoeVX7mFkDbRFu7ek%3D?get_tracked_responses=true'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+        no = stub_request(:get, api_uri('/v1/messages/ag1q6QWq6QUBAAF4_CGoeVX7mFkDbRFu7ek%3D?get_tracked_responses=false'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_message(message_id, get_tracked_responses: true, archived_message: true, associations: true)
+        client.get_message(message_id, get_tracked_responses: false)
+
+        expect(yes).to have_been_requested
+        expect(no).to have_been_requested
+      end
+
+      it "raises an error when the message id is missing or not a string" do
+        [nil, "", "  ", 123].each do |bad_id|
+          expect {
+            client.get_message(bad_id)
+          }.to raise_error(ArgumentError, "message_id must be a non-empty string")
+        end
+      end
+
+      it "raises an error when options is not a hash" do
+        expect {
+          client.get_message(message_id, "get_tracked_responses=true")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles a missing message (404)" do
+        stub_request(:get, api_uri('/v1/messages/ag1q6QWq6QUBAAF4_CGoeVX7mFkDbRFu7ek%3D'))
+          .to_return(status: 404, body: { meta: { error: "not found" } }.to_json, headers: {})
+
+        expect { client.get_message(message_id) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("404") }
+        )
+      end
+    end
+
+    describe "#get_archived_message" do
+      let(:body) do
+        { archived_message: { id: "ag1q6QWq6QUBAAF4_CGoeVX7mFkDbRFu7ek=", recipient: "person@example.com", subject: "Hello", body: "<p>Hi</p>" } }
+      end
+
+      it "sends a GET request to the archived message path with the id escaped" do
+        stub = stub_request(:get, api_uri('/v1/messages/ag1q6QWq6QUBAAF4_CGoeVX7mFkDbRFu7ek%3D/archived_message'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_archived_message(message_id)).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "escapes slashes in the id" do
+        stub = stub_request(:get, api_uri('/v1/messages/ab%2Fcd/archived_message'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_archived_message("ab/cd")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the message id is missing or not a string" do
+        [nil, "", 123].each do |bad_id|
+          expect {
+            client.get_archived_message(bad_id)
+          }.to raise_error(ArgumentError, "message_id must be a non-empty string")
+        end
+      end
+
+      it "handles the daily limit (429)" do
+        stub_request(:get, api_uri('/v1/messages/ag1q6QWq6QUBAAF4_CGoeVX7mFkDbRFu7ek%3D/archived_message'))
+          .to_return(status: 429, body: "rate limited", headers: {})
+
+        expect { client.get_archived_message(message_id) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("429")
+            expect(error.message).to eq("rate limited")
+          }
+        )
+      end
+    end
+  end
 end

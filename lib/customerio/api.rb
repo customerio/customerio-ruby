@@ -715,6 +715,57 @@ module Customerio
       deliver(with_query(activities_path, options, allowed), nil, :get)
     end
 
+    # Lists the deliveries (individual messages) across the workspace, newest
+    # first, with each one's metrics. Without :start_ts and :end_ts the API
+    # returns the last 6 months, and it searches 6 months at most; it returns
+    # 50 at a time unless you set :limit.
+    #
+    # options filters and pages the list; each key is optional:
+    #   :start                 - the `next` cursor from the previous page
+    #   :limit                 - the most messages to return, up to 1000
+    #   :type                  - only this channel, like "email" or "push"
+    #   :metric                - only messages with this metric, like "delivered"
+    #   :drafts                - true to list drafts (messages not sent yet)
+    #                            instead of sent messages
+    #   :campaign_id           - only the messages of this automation
+    #   :newsletter_id         - only the messages of this one-time send
+    #   :action_id             - only the messages of this action
+    #   :start_ts, :end_ts     - only messages created in this window (Unix seconds)
+    #   :get_tracked_responses - true to include in-app survey responses
+    #
+    # Send at most one of :campaign_id, :newsletter_id and :action_id; the API
+    # answers 400 for more. Other keys are not sent, nor are nil values.
+    # Returns the parsed response, `{ "messages" => [...], "next" => "..." }`.
+    def list_messages(options = {})
+      allowed = %i[
+        start limit type metric drafts campaign_id newsletter_id action_id
+        start_ts end_ts get_tracked_responses
+      ]
+
+      deliver(with_query(messages_path, options, allowed), nil, :get)
+    end
+
+    # Gets one delivery (an individual message) and its metrics. message_id
+    # is the delivery's `id`, like the `id` of an item from #list_messages.
+    # options takes :get_tracked_responses, true to include the delivery's
+    # in-app survey responses. Other keys are not sent.
+    # Returns the parsed response, `{ "message" => {...} }`.
+    def get_message(message_id, options = {})
+      validate_message_id!(message_id)
+
+      deliver(with_query(messages_path(escape(message_id)), options, %i[get_tracked_responses]), nil, :get)
+    end
+
+    # Gets the archived copy of a delivery: what was sent, like its recipient,
+    # subject and body. The API allows 100 of these calls a day and answers
+    # 429 past that. Returns the parsed response,
+    # `{ "archived_message" => {...} }`.
+    def get_archived_message(message_id)
+      validate_message_id!(message_id)
+
+      deliver(messages_path(escape(message_id), "archived_message"), nil, :get)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -784,6 +835,11 @@ module Customerio
     def validate_customer_id!(customer_id)
       valid = customer_id.is_a?(Integer) || (customer_id.is_a?(String) && !customer_id.strip.empty?)
       raise ArgumentError, "customer_id must be a non-empty string or an integer" unless valid
+    end
+
+    def validate_message_id!(message_id)
+      valid = message_id.is_a?(String) && !message_id.strip.empty?
+      raise ArgumentError, "message_id must be a non-empty string" unless valid
     end
 
     def escape(value)
@@ -863,6 +919,10 @@ module Customerio
 
     def activities_path
       "/v1/activities"
+    end
+
+    def messages_path(*segments)
+      ["/v1/messages", *segments].join("/")
     end
   end
 end
