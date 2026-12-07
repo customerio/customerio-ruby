@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.9.0](https://github.com/customerio/customerio-ruby/compare/v6.8.0...v6.9.0) (2026-12-07)
+
+
+### Features
+
+* **pipelines:** add pipelines client ([#204](https://github.com/customerio/customerio-ruby/issues/204)) ([ad93dea](https://github.com/customerio/customerio-ruby/commit/ad93deafa1d0465abd68d47b80d77b369f3367bc))
+
 ## [6.8.0](https://github.com/customerio/customerio-ruby/compare/v6.7.0...v6.8.0) (2026-12-07)
 
 
