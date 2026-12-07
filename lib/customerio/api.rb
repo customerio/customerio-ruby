@@ -1209,6 +1209,123 @@ module Customerio
       deliver(with_query(newsletters_path(newsletter_id, "messages"), options, query), nil, :get)
     end
 
+    # Lists the A/B test groups of a newsletter, with the content variant ids
+    # of each. Returns the parsed response, `{ "test_groups" => [...] }`.
+    def get_newsletter_test_groups(newsletter_id)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+
+      deliver(newsletters_path(newsletter_id, "test_groups"), nil, :get)
+    end
+
+    # Gets the variant of a newsletter A/B test group in one language, such as
+    # "fr". An empty string gets the group's default language. Returns the
+    # parsed response, `{ "content" => {...} }`; the API answers 400 when the
+    # group has no variant in that language.
+    def get_newsletter_test_group_language(newsletter_id, test_group_id, language)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_whole_number!(test_group_id, "test_group_id")
+      validate_language!(language)
+
+      path = newsletters_path(newsletter_id, "test_group", test_group_id, "language", escape(language))
+      deliver(path, nil, :get)
+    end
+
+    # Updates one content variant of a newsletter, by the variant's numeric
+    # id. data is a Hash of the fields to change, like
+    # `{ subject: "...", body: "..." }`; only those fields change. A sent
+    # newsletter can't be changed. Returns the parsed response,
+    # `{ "content" => {...} }`.
+    def update_newsletter_content(newsletter_id, content_id, data)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_whole_number!(content_id, "content_id")
+      validate_hash!(data, "data")
+
+      deliver(newsletters_path(newsletter_id, "contents", content_id), data, :put)
+    end
+
+    # Adds a translation to a newsletter. data is a Hash with the :language
+    # of the new variant, like "fr", and its content, like
+    # `{ language: "fr", subject: "...", body: "..." }`; content fields left
+    # out are copied from the default variant untranslated. For a newsletter
+    # with A/B test groups, use #create_newsletter_test_group_language.
+    # Returns the parsed response, `{ "newsletter" => {...} }`, with the new
+    # variant in its content_ids.
+    def create_newsletter_language(newsletter_id, data)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_hash!(data, "data")
+
+      deliver(newsletters_path(newsletter_id, "language"), data)
+    end
+
+    # Updates the variant of a newsletter in one language, such as "fr". An
+    # empty string updates the default language. data is a Hash of the fields
+    # to change, like #update_newsletter_content takes; only those fields
+    # change. Returns the parsed response, `{ "content" => {...} }`.
+    def update_newsletter_language(newsletter_id, language, data)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_language!(language)
+      validate_hash!(data, "data")
+
+      deliver(newsletters_path(newsletter_id, "language", escape(language)), data, :put)
+    end
+
+    # Deletes the translation of a newsletter in one language, such as "fr".
+    # The default language can't be deleted, so language must not be empty.
+    # Returns nil, because the API answers 204 No Content.
+    def delete_newsletter_language(newsletter_id, language)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_non_empty_string!(language, "language")
+
+      deliver(newsletters_path(newsletter_id, "language", escape(language)), nil, :delete)
+    end
+
+    # Adds an A/B test group to a newsletter, a copy of its current content.
+    # Sends no body. Returns the parsed response, `{ "newsletter" => {...} }`,
+    # with the new group's variants in its content_ids.
+    def create_newsletter_test_group(newsletter_id)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+
+      deliver(newsletters_path(newsletter_id, "test_groups"), nil, :post)
+    end
+
+    # Adds a translation to one A/B test group of a newsletter. data is a
+    # Hash with the :language of the new variant and its content, like
+    # #create_newsletter_language takes. Returns the parsed response,
+    # `{ "newsletter" => {...} }`.
+    def create_newsletter_test_group_language(newsletter_id, test_group_id, data)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_whole_number!(test_group_id, "test_group_id")
+      validate_hash!(data, "data")
+
+      deliver(newsletters_path(newsletter_id, "test_group", test_group_id, "language"), data)
+    end
+
+    # Updates the variant of a newsletter A/B test group in one language. An
+    # empty string updates the group's default language. data is a Hash of
+    # the fields to change, like #update_newsletter_content takes; only those
+    # fields change. Returns the parsed response, `{ "content" => {...} }`.
+    def update_newsletter_test_group_language(newsletter_id, test_group_id, language, data)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_whole_number!(test_group_id, "test_group_id")
+      validate_language!(language)
+      validate_hash!(data, "data")
+
+      path = newsletters_path(newsletter_id, "test_group", test_group_id, "language", escape(language))
+      deliver(path, data, :put)
+    end
+
+    # Deletes the translation of a newsletter A/B test group in one language.
+    # The default language can't be deleted, so language must not be empty.
+    # Returns nil, because the API answers 204 No Content.
+    def delete_newsletter_test_group_language(newsletter_id, test_group_id, language)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_whole_number!(test_group_id, "test_group_id")
+      validate_non_empty_string!(language, "language")
+
+      path = newsletters_path(newsletter_id, "test_group", test_group_id, "language", escape(language))
+      deliver(path, nil, :delete)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
