@@ -16,4 +16,5 @@ module Customerio
   require "customerio/requests/create_import_request"
   require "customerio/api"
   require "customerio/unified_client"
+  require "customerio/pipelines"
 end
