@@ -6455,6 +6455,16 @@ describe Customerio::APIClient do
         expect(stub).to have_been_requested.twice
       end
 
+      it "returns the queued write when the replace doesn't finish in time (202)" do
+        body = { collection: collection, write: { id: "01JD8X4Q6R2W7N3K5M9P1T0VZC", state: "queued" } }
+        stub = stub_request(:put, api_uri('/v1/collections/3/content'))
+          .with(body: json(rows))
+          .to_return(status: 202, body: body.to_json, headers: {})
+
+        expect(client.update_collection_content(3, rows)).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
       it "sends an empty array as given" do
         stub = stub_request(:put, api_uri('/v1/collections/3/content'))
           .with(body: "[]")
