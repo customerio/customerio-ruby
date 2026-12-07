@@ -641,6 +641,144 @@ describe Customerio::APIClient do
       expect(client.trigger_broadcast(req)).to eq({ "trigger_id" => "abc123" })
     end
 
+    it "sends a phones audience at the top level" do
+      req = Customerio::TriggerBroadcastRequest.new(
+        broadcast_id: 12,
+        data: { headline: "Test" },
+        phones: ["+12065550101", "+14155550102"],
+      )
+
+      body = { data: { headline: "Test" }, phones: ["+12065550101", "+14155550102"] }
+
+      stub_request(:post, api_uri('/v1/campaigns/12/triggers'))
+        .with(headers: request_headers, body: body.to_json)
+        .to_return(status: 200, body: { trigger_id: "abc123" }.to_json, headers: {})
+
+      expect(client.trigger_broadcast(req)).to eq({ "trigger_id" => "abc123" })
+    end
+
+    it "sends phone_ignore_missing with a phones audience" do
+      req = Customerio::TriggerBroadcastRequest.new(
+        broadcast_id: 12,
+        phones: ["+12065550101"],
+        phone_ignore_missing: true,
+      )
+
+      body = { phones: ["+12065550101"], phone_ignore_missing: true }
+
+      stub_request(:post, api_uri('/v1/campaigns/12/triggers'))
+        .with(headers: request_headers, body: body.to_json)
+        .to_return(status: 200, body: { trigger_id: "abc123" }.to_json, headers: {})
+
+      expect(client.trigger_broadcast(req)).to eq({ "trigger_id" => "abc123" })
+    end
+
+    it "sends phone_add_duplicates with a phones audience, a filter and a schedule" do
+      filter = { segment: { id: 3 } }
+
+      req = Customerio::TriggerBroadcastRequest.new(
+        broadcast_id: 12,
+        phones: ["(206) 555-0101"],
+        phone_add_duplicates: false,
+        filter: filter,
+        scheduled_at: 1796128200,
+      )
+
+      body = { phones: ["(206) 555-0101"], phone_add_duplicates: false, filter: filter, scheduled_at: 1796128200 }
+
+      stub_request(:post, api_uri('/v1/campaigns/12/triggers'))
+        .with(headers: request_headers, body: body.to_json)
+        .to_return(status: 200, body: { trigger_id: "abc123" }.to_json, headers: {})
+
+      expect(client.trigger_broadcast(req)).to eq({ "trigger_id" => "abc123" })
+    end
+
+    it "leaves the phone flags out when they are not given" do
+      req = Customerio::TriggerBroadcastRequest.new(broadcast_id: 12, phones: ["+12065550101"])
+
+      expect(req.message).to eq({ phones: ["+12065550101"] })
+      expect(req.message.to_json).to eq('{"phones":["+12065550101"]}')
+    end
+
+    it "sends the phone flags with a per_user_data audience" do
+      per_user_data = [
+        { phone: "+12065550101", data: { voucher_code: "FAST50" } },
+        { email: "a@example.com", data: { voucher_code: "cYm6XJ" } },
+      ]
+
+      req = Customerio::TriggerBroadcastRequest.new(
+        broadcast_id: 12,
+        per_user_data: per_user_data,
+        phone_ignore_missing: true,
+        phone_add_duplicates: true,
+      )
+
+      body = { per_user_data: per_user_data, phone_ignore_missing: true, phone_add_duplicates: true }
+
+      stub_request(:post, api_uri('/v1/campaigns/12/triggers'))
+        .with(headers: request_headers, body: body.to_json)
+        .to_return(status: 200, body: { trigger_id: "abc123" }.to_json, headers: {})
+
+      expect(client.trigger_broadcast(req)).to eq({ "trigger_id" => "abc123" })
+    end
+
+    it "sends the phone flags with a data_file_url audience" do
+      req = Customerio::TriggerBroadcastRequest.new(
+        broadcast_id: 12,
+        data_file_url: "https://example.com/data.json",
+        phone_add_duplicates: true,
+        phone_ignore_missing: false,
+      )
+
+      body = { data_file_url: "https://example.com/data.json", phone_add_duplicates: true, phone_ignore_missing: false }
+
+      stub_request(:post, api_uri('/v1/campaigns/12/triggers'))
+        .with(headers: request_headers, body: body.to_json)
+        .to_return(status: 200, body: { trigger_id: "abc123" }.to_json, headers: {})
+
+      expect(client.trigger_broadcast(req)).to eq({ "trigger_id" => "abc123" })
+    end
+
+    it "raises an error when phones is given with another audience field" do
+      expect {
+        Customerio::TriggerBroadcastRequest.new(
+          broadcast_id: 12,
+          phones: ["+12065550101"],
+          emails: ["a@example.com"],
+        )
+      }.to raise_error(ArgumentError, /only one of .*phones/)
+    end
+
+    it "serializes the existing request shapes to the same JSON as before" do
+      shapes = [
+        [{ broadcast_id: 12 }, "{}"],
+        [
+          { broadcast_id: 12, data: { headline: "Test" }, recipients: { segment: { id: 7 } }, unknown: 1 },
+          '{"data":{"headline":"Test"},"recipients":{"segment":{"id":7}}}',
+        ],
+        [
+          { broadcast_id: 12, emails: ["a@example.com"], email_add_duplicates: false, email_ignore_missing: true },
+          '{"emails":["a@example.com"],"email_add_duplicates":false,"email_ignore_missing":true}',
+        ],
+        [
+          { broadcast_id: 12, ids: [1, 2], id_ignore_missing: true, filter: { segment: { id: 3 } } },
+          '{"ids":[1,2],"id_ignore_missing":true,"filter":{"segment":{"id":3}}}',
+        ],
+        [
+          { broadcast_id: 12, per_user_data: [{ id: "a", data: {} }], scheduled_at: 1796128200, "phones" => ["1"] },
+          '{"per_user_data":[{"id":"a","data":{}}],"scheduled_at":1796128200}',
+        ],
+        [
+          { broadcast_id: 12, data_file_url: "https://example.com/data.json", rate_limit: { rate: 5, period: "day" } },
+          '{"data_file_url":"https://example.com/data.json","rate_limit":{"rate":5,"period":"day"}}',
+        ],
+      ]
+
+      shapes.each do |opts, json|
+        expect(Customerio::TriggerBroadcastRequest.new(opts).message.to_json).to eq(json)
+      end
+    end
+
     it "builds the same message as before when none of the new fields are given" do
       shapes = [
         [{ broadcast_id: 12 }, {}],
