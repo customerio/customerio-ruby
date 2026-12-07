@@ -4137,17 +4137,37 @@ describe Customerio::APIClient do
         expect(stub).to have_been_requested.twice
       end
 
-      it "sends start as a query string, drops other keys and returns next" do
+      it "sends start, limit and sort as a query string, drops other keys and returns next" do
         body = { actions: [action_body[:action]], next: "MTA=" }
 
         stub = stub_request(:get, api_uri('/v1/campaigns/3/actions'))
-          .with(headers: get_request_headers, query: { start: "MTA=" })
+          .with(headers: get_request_headers, query: { start: "MTA=", limit: "1", sort: "desc" })
           .to_return(status: 200, body: body.to_json, headers: {})
 
         page = client.get_campaign_actions(3, start: "MTA=", limit: 1, sort: "desc", metric: "sent")
 
         expect(stub).to have_been_requested
         expect(page["next"]).to eq("MTA=")
+      end
+
+      it "does not send nil values" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/actions'))
+          .with(headers: get_request_headers, query: { limit: "2" })
+          .to_return(status: 200, body: { actions: [] }.to_json, headers: {})
+
+        client.get_campaign_actions(3, start: nil, limit: 2, sort: nil)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "sends start alone when only start is given" do
+        stub = stub_request(:get, api_uri('/v1/campaigns/3/actions'))
+          .with(headers: get_request_headers, query: { start: "MTA=" })
+          .to_return(status: 200, body: { actions: [] }.to_json, headers: {})
+
+        client.get_campaign_actions(3, start: "MTA=")
+
+        expect(stub).to have_been_requested
       end
 
       it "raises an error when an argument is invalid" do
