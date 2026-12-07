@@ -1876,6 +1876,52 @@ module Customerio
       deliver(sender_identities_path(sender_id, "used_by"), nil, :get)
     end
 
+    # Lists the workspace's subscription topics: the kinds of message people
+    # can opt in to or out of on their subscription center. Returns the parsed
+    # response, `{ "topics" => [...] }`. Each topic has its numeric `id` (ids
+    # count up from 1), `identifier` (the topic's key, "topic_<id>"), `name`,
+    # `description` and `subscribed_by_default` (true when people are opted in
+    # by default, false when they are opted out until they opt in).
+    #
+    # The list is empty when the workspace has no topics.
+    def list_subscription_topics
+      deliver(subscription_topics_path, nil, :get)
+    end
+
+    # Lists the channels on the workspace's subscription center: the delivery
+    # methods (email, SMS, push and so on) people can subscribe to or
+    # unsubscribe from. Returns the parsed response, `{ "channels" => [...] }`.
+    # Each channel has its numeric `id`, `type` (such as "email", "twilio" for
+    # SMS, "push", "web_push" for web browsers, "in_app", "inbox" or
+    # "whatsapp"), `name`, `description` and `subscribed_by_default` (true when
+    # people are subscribed by default, false when they are unsubscribed until
+    # they opt in).
+    #
+    # The list is empty when the subscription center has no channel options
+    # set up.
+    def list_subscription_channels
+      deliver(subscription_channels_path, nil, :get)
+    end
+
+    # Gets a signed link to a person's standalone subscription center page.
+    # Returns the parsed response, `{ "token" => "...", "url" => "..." }`:
+    # `url` is the full link to the page where the person manages their
+    # subscription preferences, ready to use, and `token` is the signed token
+    # in it. Both are valid for 24 hours. To use a custom link tracking domain,
+    # link to `https://<your-tracking-domain>/u/i/<token>`, optionally followed
+    # by `/<language-code>`.
+    #
+    # customer_id is the person's id (their `id` attribute) or their `cio_id`
+    # without a `cio_` prefix. The API answers 400, raised as InvalidResponse,
+    # when it matches nobody in the workspace. The API doesn't look people up
+    # by email address or by a `cio_`-prefixed `cio_id`: those get the same
+    # 400.
+    def get_subscription_center_token(customer_id)
+      validate_customer_id!(customer_id)
+
+      deliver(subscription_center_path(escape(customer_id), "token"), nil, :get)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -2110,6 +2156,18 @@ module Customerio
 
     def sender_identities_path(*segments)
       ["/v1/sender_identities", *segments].join("/")
+    end
+
+    def subscription_topics_path
+      "/v1/subscription_topics"
+    end
+
+    def subscription_channels_path
+      "/v1/subscription_channels"
+    end
+
+    def subscription_center_path(*segments)
+      ["/v1/subscription_center", *segments].join("/")
     end
   end
 end
