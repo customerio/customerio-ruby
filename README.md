@@ -1091,6 +1091,41 @@ rescue Customerio::InvalidResponse => e
 end
 ```
 
+### Create, send and schedule one-time sends
+
+You can create a one-time send (newsletter), send it now or schedule it, and delete it using the `APIClient`. `send_newsletter` and `schedule_newsletter` deliver messages to real people, the newsletter's whole audience, and so does `create_newsletter` with `send_now` or `scheduled_at`. Try them in a test workspace first.
+
+* `create_newsletter(data)`: create a newsletter. `data` is a Hash sent as given, like `{ name: "Weekly update", type: "email", recipients: {...}, subject: "...", body: "..." }`. `:name` is required. Set the audience with either `:recipients` (segment and attribute conditions) or `:recipient_file_url` (a CSV of recipients), not both; the audience can't change later. Without `send_now: true` or a future `:scheduled_at` it's created as a draft. Returns `{ "newsletter" => {...} }` with the new newsletter's `id`.
+* `send_newsletter(newsletter_id, data = {})`: send a draft now. `data` takes optional send settings, like `{ rate_limit_email_rate: 1000, rate_limit_time_period: 3600 }` or `{ expires_after: 21600 }`. The API answers 400 when the newsletter was already sent. Returns `{ "newsletter" => {...} }`.
+* `schedule_newsletter(newsletter_id, data)`: send a draft later, or move its scheduled time. `data` needs `:scheduled_at`, an Integer Unix timestamp in the future, and `:timezone`, like `"America/New_York"`; it also takes `:tz_match_enabled` (send at the same local time in each recipient's timezone), `:expires_after` and the rate limit settings. `scheduled_at: 0` deschedules it. Returns `{ "newsletter" => {...} }`.
+* `delete_newsletter(newsletter_id)`: delete a newsletter with its content, settings and metrics. Returns `nil`.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  created = client.create_newsletter(
+    name: "Weekly update",
+    type: "email",
+    recipients: { and: [{ or: [{ segment: { id: 7 } }] }] },
+    subject: "This week",
+    body: "<p>Here's what's new.</p>"
+  )
+  newsletter_id = created["newsletter"]["id"]
+
+  # Sends to everyone in segment 7 at that time.
+  scheduled = client.schedule_newsletter(newsletter_id, scheduled_at: Time.now.to_i + 3600, timezone: "America/New_York")
+  puts scheduled["newsletter"]["send_state"]
+
+  client.schedule_newsletter(newsletter_id, scheduled_at: 0)
+  client.delete_newsletter(newsletter_id)
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:

@@ -1326,6 +1326,66 @@ module Customerio
       deliver(path, nil, :delete)
     end
 
+    # Creates a one-time send (newsletter). data is a Hash of its settings and
+    # content, sent as given, like
+    # `{ name: "Weekly update", type: "email", recipients: { and: [...] },
+    # subject: "...", body: "..." }`. :name is required, a non-empty String.
+    # Set the audience with either :recipients (segment and attribute
+    # conditions) or :recipient_file_url (a CSV of recipients), not both.
+    # With neither :send_now nor :scheduled_at it's created as a draft; with
+    # `send_now: true` it sends to real recipients right away, and with a
+    # future :scheduled_at Unix timestamp it sends to them then. Returns the
+    # parsed response, `{ "newsletter" => {...} }`, with the new newsletter's
+    # numeric `id`.
+    def create_newsletter(data)
+      validate_hash!(data, "data")
+      name = data.fetch(:name) { data["name"] }
+      raise ArgumentError, "name must be a non-empty string" unless name.is_a?(String) && !name.empty?
+
+      deliver(newsletters_path, data)
+    end
+
+    # Deletes a one-time send (newsletter) by its numeric id, with its content,
+    # settings and metrics. Deleting an in-app newsletter also cancels its
+    # undelivered messages. Returns nil, because the API answers 204 No Content.
+    def delete_newsletter(newsletter_id)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+
+      deliver(newsletters_path(newsletter_id), nil, :delete)
+    end
+
+    # Sends a draft one-time send (newsletter) right away, to real recipients:
+    # the audience set when it was created. data is an optional Hash of send
+    # settings, sent as given, like
+    # `{ rate_limit_email_rate: 1000, rate_limit_time_period: 3600 }` or
+    # `{ expires_after: 21600 }`; with none, the body is `{}`. The API answers
+    # 400 when the newsletter was already sent. Returns the parsed response,
+    # `{ "newsletter" => {...} }`.
+    def send_newsletter(newsletter_id, data = {})
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_hash!(data, "data")
+
+      deliver(newsletters_path(newsletter_id, "send"), data)
+    end
+
+    # Schedules a draft one-time send (newsletter) to send to real recipients
+    # later, or moves its scheduled time. data is a Hash sent as given, like
+    # `{ scheduled_at: 1719849600, timezone: "America/New_York" }`.
+    # :scheduled_at is required, an Integer Unix timestamp in the future, and
+    # so is :timezone, an IANA timezone name. `scheduled_at: 0` deschedules
+    # the newsletter and needs no :timezone. Optional keys include
+    # :tz_match_enabled, :expires_after and the rate limit settings
+    # #send_newsletter takes. Returns the parsed response,
+    # `{ "newsletter" => {...} }`.
+    def schedule_newsletter(newsletter_id, data)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_hash!(data, "data")
+      scheduled_at = data.fetch(:scheduled_at) { data["scheduled_at"] }
+      raise ArgumentError, "scheduled_at must be an integer" unless scheduled_at.is_a?(Integer)
+
+      deliver(newsletters_path(newsletter_id, "schedule"), data)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
