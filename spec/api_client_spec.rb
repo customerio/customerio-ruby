@@ -5932,4 +5932,372 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "collections" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    # The path and query the client asks for, before WebMock normalizes the
+    # query (which keeps only the last of repeated keys).
+    def expect_request_path(path)
+      expect(client.instance_variable_get(:@client)).to receive(:request).with(:get, path, nil).and_call_original
+    end
+
+    let(:collection) do
+      {
+        id: 3, name: "products", schema: ["sku", "price"], rows: 2, bytes: 52,
+        created_at: 1520467200, updated_at: 1520467200,
+      }
+    end
+
+    describe "#list_collections" do
+      it "sends a GET request to the collections path" do
+        body = { collections: [collection] }
+        stub = stub_request(:get, api_uri('/v1/collections'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_collections).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+        expect(
+          a_request(:get, api_uri('/v1/collections')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "returns nil collections when there are none" do
+        stub_request(:get, api_uri('/v1/collections'))
+          .to_return(status: 200, body: { collections: nil }.to_json, headers: {})
+
+        expect(client.list_collections).to eq("collections" => nil)
+      end
+    end
+
+    describe "#get_collection" do
+      it "sends a GET request to the collection path" do
+        body = { collection: collection }
+        stub = stub_request(:get, api_uri('/v1/collections/3'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_collection(3)).to eq(JSON.parse(body.to_json))
+        expect(client.get_collection("3")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the collection id is not a whole number" do
+        [nil, "", "abc", "3/../1", "1.5", 1.5, -3, "3\n"].each do |collection_id|
+          expect {
+            client.get_collection(collection_id)
+          }.to raise_error(ArgumentError, "collection_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/collections/9'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_collection(9) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#get_collection_content" do
+      let(:rows) { [{ sku: "A-100", price: 19 }, { sku: "A-101", price: 24 }] }
+      let(:page) { { rows: rows, next_cursor: "MS40NTg3" } }
+
+      it "reads the whole collection and returns the JSON Lines rows as an Array" do
+        body = rows.map(&:to_json).join("\n") + "\n"
+        stub = stub_request(:get, api_uri('/v1/collections/3/content'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body, headers: { "Content-Type" => "application/json" })
+
+        expect(client.get_collection_content(3)).to eq(JSON.parse(rows.to_json))
+        expect(client.get_collection_content("3", {})).to eq(JSON.parse(rows.to_json))
+        expect(stub).to have_been_requested.twice
+        expect(
+          a_request(:get, api_uri('/v1/collections/3/content')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made.twice
+      end
+
+      it "returns one row, without a trailing newline, as an Array" do
+        stub_request(:get, api_uri('/v1/collections/3/content'))
+          .to_return(status: 200, body: rows.first.to_json, headers: {})
+
+        expect(client.get_collection_content(3)).to eq([JSON.parse(rows.first.to_json)])
+      end
+
+      it "returns an empty Array for a collection with no rows" do
+        ["null", "", "\n"].each do |body|
+          stub_request(:get, api_uri('/v1/collections/3/content'))
+            .to_return(status: 200, body: body, headers: {})
+
+          expect(client.get_collection_content(3)).to eq([])
+        end
+      end
+
+      it "reads the whole collection when every option is nil or unknown" do
+        stub = stub_request(:get, api_uri('/v1/collections/3/content'))
+          .to_return(status: 200, body: rows.map(&:to_json).join("\n"), headers: {})
+
+        expect(client.get_collection_content(3, keys: nil, cursor: nil, limit: nil, start: "x")).to eq(JSON.parse(rows.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "reads a page with cursor and limit and returns the parsed response" do
+        stub = stub_request(:get, api_uri('/v1/collections/3/content'))
+          .with(headers: get_request_headers, query: { cursor: "MS40NTg3", limit: "2" })
+          .to_return(status: 200, body: page.to_json, headers: {})
+
+        expect(client.get_collection_content(3, cursor: "MS40NTg3", limit: 2)).to eq(JSON.parse(page.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "reads the first page with limit alone" do
+        stub = stub_request(:get, api_uri('/v1/collections/3/content?limit=1'))
+          .to_return(status: 200, body: page.to_json, headers: {})
+
+        expect(client.get_collection_content(3, limit: 1)).to eq(JSON.parse(page.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends each key as its own keys parameter, in order, escaped" do
+        expect_request_path("/v1/collections/3/content?keys=B-200&keys=A-100&keys=a%2Cb+c")
+        stub = stub_request(:get, %r{\A#{Regexp.escape(api_uri('/v1/collections/3/content'))}\?})
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: { rows: rows }.to_json, headers: {})
+
+        expect(client.get_collection_content(3, keys: ["B-200", "A-100", "a,b c"])).to eq(JSON.parse({ rows: rows }.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends one key, with cursor and limit, and drops other keys" do
+        expect_request_path("/v1/collections/3/content?keys=A-100&cursor=MS40NTg3&limit=5")
+        stub_request(:get, %r{\A#{Regexp.escape(api_uri('/v1/collections/3/content'))}\?})
+          .to_return(status: 200, body: { rows: rows.first(1) }.to_json, headers: {})
+
+        client.get_collection_content(3, keys: ["A-100"], cursor: "MS40NTg3", limit: 5, start: "x")
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "", "abc", "3/../1", 1.5, -3].each do |collection_id|
+          expect {
+            client.get_collection_content(collection_id)
+          }.to raise_error(ArgumentError, "collection_id must be a whole number")
+        end
+
+        expect {
+          client.get_collection_content(3, "limit=2")
+        }.to raise_error(ArgumentError, "options must be a hash")
+
+        [[], [""], ["A-100", nil], [100], "A-100", { sku: "A-100" }].each do |keys|
+          expect {
+            client.get_collection_content(3, keys: keys)
+          }.to raise_error(ArgumentError, "keys must be a non-empty array of non-empty strings")
+        end
+      end
+
+      it "handles a collection too large to read whole (400)" do
+        err_json = { errors: [{ detail: "collection is too large to read whole", status: "400" }] }.to_json
+        stub_request(:get, api_uri('/v1/collections/3/content'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.get_collection_content(3) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("collection is too large to read whole")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+
+      it "handles an expired cursor (409) and a collection without a key field (422)" do
+        stub_request(:get, api_uri('/v1/collections/3/content?cursor=old'))
+          .to_return(status: 409, body: "cursor-expired", headers: {})
+        stub_request(:get, api_uri('/v1/collections/3/content?keys=A-100'))
+          .to_return(status: 422, body: "no-key-field", headers: {})
+
+        expect { client.get_collection_content(3, cursor: "old") }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("409") }
+        )
+        expect { client.get_collection_content(3, keys: ["A-100"]) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("422") }
+        )
+      end
+    end
+
+    describe "#get_collection_write" do
+      let(:body) { { write: { id: "01JD8X4Q6R2W7N3K5M9P1T0VZC", state: "applied" } } }
+
+      it "sends a GET request to the write path" do
+        stub = stub_request(:get, api_uri('/v1/collections/3/writes/01JD8X4Q6R2W7N3K5M9P1T0VZC'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_collection_write(3, "01JD8X4Q6R2W7N3K5M9P1T0VZC")).to eq(JSON.parse(body.to_json))
+        expect(client.get_collection_write("3", "01JD8X4Q6R2W7N3K5M9P1T0VZC")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "escapes the write id" do
+        stub = stub_request(:get, api_uri('/v1/collections/3/writes/ab%2Fcd'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.get_collection_write(3, "ab/cd")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an id is invalid" do
+        expect {
+          client.get_collection_write("abc", "01JD")
+        }.to raise_error(ArgumentError, "collection_id must be a whole number")
+
+        [nil, "", "  ", 123].each do |write_id|
+          expect {
+            client.get_collection_write(3, write_id)
+          }.to raise_error(ArgumentError, "write_id must be a non-empty string")
+        end
+      end
+
+      it "handles an unknown or expired write (404)" do
+        stub_request(:get, api_uri('/v1/collections/3/writes/01JD'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_collection_write(3, "01JD") }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("404") }
+        )
+      end
+    end
+
+    describe "#get_collection_sync" do
+      it "sends a GET request to the sync path" do
+        body = { sync: { collection_id: 3, source_id: "src_1", prefix: "products/", poll_hours: 24, state: "active" } }
+        stub = stub_request(:get, api_uri('/v1/collections/3/sync'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_collection_sync(3)).to eq(JSON.parse(body.to_json))
+        expect(client.get_collection_sync("3")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the collection id is not a whole number" do
+        [nil, "", "abc", 1.5].each do |collection_id|
+          expect {
+            client.get_collection_sync(collection_id)
+          }.to raise_error(ArgumentError, "collection_id must be a whole number")
+        end
+      end
+
+      it "handles a collection without a sync (404)" do
+        stub_request(:get, api_uri('/v1/collections/3/sync'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_collection_sync(3) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("404") }
+        )
+      end
+    end
+
+    describe "#get_collection_sync_rejects" do
+      let(:body) do
+        { rejects: [{ file: "products/1.csv", row: 2, key: "A-100", code: "duplicate-key", created_at: 1520467200 }], next_cursor: "Mg==" }
+      end
+
+      it "sends a GET request to the rejects path with no query string" do
+        stub = stub_request(:get, api_uri('/v1/collections/3/sync/rejects'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_collection_sync_rejects(3)).to eq(JSON.parse(body.to_json))
+        expect(client.get_collection_sync_rejects("3", {})).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends cursor and limit as a query string, drops other keys and nil values" do
+        stub = stub_request(:get, api_uri('/v1/collections/3/sync/rejects'))
+          .with(query: { cursor: "Mg==", limit: "50" })
+          .to_return(status: 200, body: { rejects: [] }.to_json, headers: {})
+
+        client.get_collection_sync_rejects(3, cursor: "Mg==", limit: 50, start: "x")
+        client.get_collection_sync_rejects(3, cursor: "Mg==", limit: 50, keys: nil)
+
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when an argument is invalid" do
+        expect {
+          client.get_collection_sync_rejects("abc")
+        }.to raise_error(ArgumentError, "collection_id must be a whole number")
+
+        expect {
+          client.get_collection_sync_rejects(3, "limit=50")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles a collection without a sync (404)" do
+        stub_request(:get, api_uri('/v1/collections/3/sync/rejects'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_collection_sync_rejects(3) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("404") }
+        )
+      end
+    end
+
+    describe "#list_collection_sources" do
+      it "sends a GET request to the sources path" do
+        body = { sources: [{ id: "src_1", name: "Catalog", provider: "s3", bucket: "catalog", region: "us-east-1" }] }
+        stub = stub_request(:get, api_uri('/v1/collections/sources'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_collection_sources).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+    end
+
+    describe "#get_collection_source" do
+      let(:body) { { source: { id: "src_1", name: "Catalog", provider: "gcs", bucket: "catalog" } } }
+
+      it "sends a GET request to the source path with the id escaped" do
+        stub = stub_request(:get, api_uri('/v1/collections/sources/src_1'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+        escaped = stub_request(:get, api_uri('/v1/collections/sources/a%2Fb'))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_collection_source("src_1")).to eq(JSON.parse(body.to_json))
+        client.get_collection_source("a/b")
+
+        expect(stub).to have_been_requested
+        expect(escaped).to have_been_requested
+      end
+
+      it "raises an error when the source id is missing or not a string" do
+        [nil, "", "  ", 1].each do |source_id|
+          expect {
+            client.get_collection_source(source_id)
+          }.to raise_error(ArgumentError, "source_id must be a non-empty string")
+        end
+      end
+
+      it "handles an unknown source (404)" do
+        stub_request(:get, api_uri('/v1/collections/sources/nope'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_collection_source("nope") }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("404") }
+        )
+      end
+    end
+  end
 end

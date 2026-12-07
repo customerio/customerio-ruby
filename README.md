@@ -1126,6 +1126,49 @@ rescue Customerio::InvalidResponse => e
 end
 ```
 
+### Read collections
+
+You can read your collections, tables of data like a product catalog that your messages can use, with the `APIClient`. A `collection_id` is the collection's numeric id, as an Integer or a String of digits. Source and write ids are Strings.
+
+* `list_collections`: the collections in the workspace, each with its `id`, `name`, `schema` and row count. `collections` is `nil` when there are none.
+* `get_collection(collection_id)`: one collection, without its rows.
+* `get_collection_content(collection_id, options = {})`: the collection's rows. Without `options` it reads the whole collection, which the API answers as JSON Lines (one row per line); this call returns those rows as an Array of Hashes, `[]` when there are none. The API answers 400 when a collection is too large to read whole. `options` takes `:limit` (rows per page, up to 1000) and `:cursor` (the `next_cursor` from the previous page) to read one page, or `:keys`, an Array of the keys of the rows to read, when the collection has a key field. Both return `{ "rows" => [...], "next_cursor" => "..." }`, without `next_cursor` on the last page.
+* `get_collection_write(collection_id, write_id)`: the result of a write to the collection, kept for 24 hours.
+* `get_collection_sync(collection_id)`: the collection's sync from a collection source, with the last file loaded and the last error. The API answers 404 when the collection has no sync.
+* `get_collection_sync_rejects(collection_id, options = {})`: the rows of synced files that couldn't be loaded. `options` takes `:limit` (up to 1000) and `:cursor`.
+* `list_collection_sources` and `get_collection_source(source_id)`: the cloud storage buckets connected as collection sources, without their credentials.
+
+Each call returns the parsed response unless it says otherwise, and other `options` keys are not sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  collection = client.list_collections["collections"].find { |c| c["name"] == "products" }
+
+  # A small collection, read whole: an Array of rows.
+  client.get_collection_content(collection["id"]).each { |row| puts row["sku"] }
+
+  # Any collection, a page at a time.
+  cursor = nil
+  loop do
+    page = client.get_collection_content(collection["id"], limit: 500, cursor: cursor)
+    page["rows"].each { |row| puts row["sku"] }
+    cursor = page["next_cursor"]
+    break if cursor.nil?
+  end
+
+  # Rows by key, when the collection has a key field.
+  puts client.get_collection_content(collection["id"], keys: ["A-100", "A-101"])["rows"]
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_collections`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:
