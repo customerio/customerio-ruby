@@ -3596,4 +3596,245 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "reporting webhooks" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:webhook_input) do
+      { name: "Deliveries", endpoint: "https://example.com/webhook", events: ["email_delivered", "email_bounced"] }
+    end
+
+    let(:webhook) do
+      {
+        type: "webhook",
+        id: 4,
+        name: "Deliveries",
+        endpoint: "https://example.com/webhook",
+        events: ["email_bounced", "email_delivered"],
+        disabled: false,
+        full_resolution: false,
+        with_content: false,
+      }
+    end
+
+    describe "#list_reporting_webhooks" do
+      it "sends a GET request to the reporting webhooks path" do
+        body = { reporting_webhooks: [webhook] }
+
+        stub = stub_request(:get, api_uri('/v1/reporting_webhooks'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_reporting_webhooks).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/reporting_webhooks'))
+          .to_return(status: 200, body: { reporting_webhooks: nil }.to_json, headers: {})
+
+        expect(client.list_reporting_webhooks).to eq({ "reporting_webhooks" => nil })
+        expect(
+          a_request(:get, api_uri('/v1/reporting_webhooks')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "handles other failures (5xx)" do
+        stub_request(:get, api_uri('/v1/reporting_webhooks'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_reporting_webhooks }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#create_reporting_webhook" do
+      it "sends a POST request with the webhook at the top level" do
+        stub = stub_request(:post, api_uri('/v1/reporting_webhooks'))
+          .with(headers: request_headers, body: json(webhook_input))
+          .to_return(status: 200, body: webhook.to_json, headers: {})
+
+        expect(client.create_reporting_webhook(webhook_input)).to eq(JSON.parse(webhook.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends every field as given" do
+        input = webhook_input.merge(disabled: true, full_resolution: true, with_content: true)
+        stub = stub_request(:post, api_uri('/v1/reporting_webhooks'))
+          .with(body: json(input))
+          .to_return(status: 200, body: webhook.to_json, headers: {})
+
+        client.create_reporting_webhook(input)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "accepts string keys" do
+        input = JSON.parse(webhook_input.to_json)
+        stub = stub_request(:post, api_uri('/v1/reporting_webhooks'))
+          .with(body: json(webhook_input))
+          .to_return(status: 200, body: webhook.to_json, headers: {})
+
+        client.create_reporting_webhook(input)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the webhook is not a hash" do
+        [nil, "webhook", [webhook_input]].each do |bad|
+          expect {
+            client.create_reporting_webhook(bad)
+          }.to raise_error(ArgumentError, "webhook must be a hash")
+        end
+      end
+
+      it "raises an error when the endpoint is not a non-empty string" do
+        [nil, "", "  ", 4, :endpoint].each do |bad|
+          expect {
+            client.create_reporting_webhook(webhook_input.merge(endpoint: bad))
+          }.to raise_error(ArgumentError, "endpoint must be a non-empty string")
+        end
+
+        expect {
+          client.create_reporting_webhook(webhook_input.except(:endpoint))
+        }.to raise_error(ArgumentError, "endpoint must be a non-empty string")
+      end
+
+      it "handles bad requests (400)" do
+        body = { errors: [{ detail: "You cannot enable a webhook without selecting any events", status: "400" }] }
+        stub_request(:post, api_uri('/v1/reporting_webhooks'))
+          .to_return(status: 400, body: body.to_json, headers: {})
+
+        expect { client.create_reporting_webhook(webhook_input.merge(events: [])) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("You cannot enable a webhook without selecting any events")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#get_reporting_webhook" do
+      it "sends a GET request to the webhook path" do
+        stub = stub_request(:get, api_uri('/v1/reporting_webhooks/4'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: webhook.to_json, headers: {})
+
+        expect(client.get_reporting_webhook(4)).to eq(JSON.parse(webhook.to_json))
+        expect(client.get_reporting_webhook("4")).to eq(JSON.parse(webhook.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the webhook id is not a whole number" do
+        [nil, "", "abc", "4/../1", "1.5", 1.5, -4, "4\n"].each do |webhook_id|
+          expect {
+            client.get_reporting_webhook(webhook_id)
+          }.to raise_error(ArgumentError, "webhook_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/reporting_webhooks/4'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_reporting_webhook(4) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#update_reporting_webhook" do
+      it "sends a PUT request with only the fields given" do
+        stub = stub_request(:put, api_uri('/v1/reporting_webhooks/4'))
+          .with(headers: request_headers, body: json(disabled: true))
+          .to_return(status: 200, body: webhook.merge(disabled: true).to_json, headers: {})
+
+        expect(client.update_reporting_webhook(4, { disabled: true })).to eq(JSON.parse(webhook.merge(disabled: true).to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the webhook id is not a whole number" do
+        [nil, "", "abc", "4/../1", "1.5", 1.5, -4, "4\n"].each do |webhook_id|
+          expect {
+            client.update_reporting_webhook(webhook_id, { disabled: true })
+          }.to raise_error(ArgumentError, "webhook_id must be a whole number")
+        end
+      end
+
+      it "raises an error when the updates are not a hash" do
+        [nil, "disabled", [{ disabled: true }]].each do |bad|
+          expect {
+            client.update_reporting_webhook(4, bad)
+          }.to raise_error(ArgumentError, "updates must be a hash")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:put, api_uri('/v1/reporting_webhooks/4'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.update_reporting_webhook(4, { disabled: true }) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#delete_reporting_webhook" do
+      it "sends a DELETE request to the webhook path and returns nil on 204" do
+        stub = stub_request(:delete, api_uri('/v1/reporting_webhooks/4'))
+          .with(headers: get_request_headers)
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.delete_reporting_webhook(4)).to be_nil
+        expect(client.delete_reporting_webhook("4")).to be_nil
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:delete, api_uri('/v1/reporting_webhooks/4'))
+          .to_return(status: 204, body: "", headers: {})
+
+        client.delete_reporting_webhook(4)
+
+        expect(
+          a_request(:delete, api_uri('/v1/reporting_webhooks/4')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "raises an error when the webhook id is not a whole number" do
+        [nil, "", "abc", "4/../1", "1.5", 1.5, -4, "4\n"].each do |webhook_id|
+          expect {
+            client.delete_reporting_webhook(webhook_id)
+          }.to raise_error(ArgumentError, "webhook_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:delete, api_uri('/v1/reporting_webhooks/4'))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.delete_reporting_webhook(4) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+  end
 end
