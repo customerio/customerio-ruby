@@ -1245,9 +1245,10 @@ module Customerio
 
     # Adds a translation to a newsletter. data is a Hash with the :language
     # of the new variant, like "fr", and its content, like
-    # `{ language: "fr", subject: "...", body: "..." }`; content fields left
-    # out are copied from the default variant untranslated. For a newsletter
-    # with A/B test groups, use #create_newsletter_test_group_language.
+    # `{ language: "fr", subject: "...", body: "..." }`. Send the content
+    # the newsletter's channel requires (an email needs :subject and :body),
+    # or the API answers 422. For a newsletter with A/B test groups, use
+    # #create_newsletter_test_group_language.
     # Returns the parsed response, `{ "newsletter" => {...} }`, with the new
     # variant in its content_ids.
     def create_newsletter_language(newsletter_id, data)
