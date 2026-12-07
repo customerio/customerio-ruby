@@ -1031,7 +1031,7 @@ You can look up your one-time sends (called newsletters in the API), their conte
 * `get_newsletter_messages(newsletter_id, options = {})`: the messages the newsletter sent. Without `:start_ts` and `:end_ts` it returns every message of the newsletter. `options` takes `:start` (the `next` cursor from the previous page), `:limit`, `:metric`, `:start_ts`, `:end_ts` and `:get_tracked_responses`.
 * `get_newsletter_metrics(newsletter_id, options = {})`: delivery metrics over time, oldest first. `options` takes `:period` (`"hours"`, `"days"`, `"weeks"` or `"months"`) and `:steps`.
 * `get_newsletter_metrics_links(newsletter_id, options = {})`: link clicks over time. `options` takes `:period`, `:steps` and `:unique`, `true` to count each person's clicks once.
-* `get_newsletter_content_metrics(newsletter_id, content_id, options = {})` and `get_newsletter_content_metrics_links(newsletter_id, content_id, options = {})`: delivery metrics and link clicks for one content variant. Both take `:period` and `:steps`.
+* `get_newsletter_content_metrics(newsletter_id, content_id, options = {})` and `get_newsletter_content_metrics_links(newsletter_id, content_id, options = {})`: delivery metrics and link clicks for one content variant. Both take `:period` and `:steps`; `get_newsletter_content_metrics_links` also takes `:unique`, like `get_newsletter_metrics_links`.
 
 Each call returns the parsed response, and other `options` keys are not sent.
 

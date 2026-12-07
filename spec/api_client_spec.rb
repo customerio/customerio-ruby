@@ -5093,12 +5093,32 @@ describe Customerio::APIClient do
         expect(client.get_newsletter_content_metrics_links(5, 11)).to eq(JSON.parse(links_body.to_json))
       end
 
-      it "sends period and steps as a query string" do
+      it "sends period, steps and unique as a query string, drops other keys" do
         stub = stub_request(:get, api_uri('/v1/newsletters/5/contents/11/metrics/links'))
-          .with(query: { period: "months", steps: "3" })
+          .with(query: { period: "months", steps: "3", unique: "true" })
           .to_return(status: 200, body: links_body.to_json, headers: {})
 
         client.get_newsletter_content_metrics_links(5, 11, period: "months", steps: 3, type: "email", unique: true)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "sends unique false as false" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/contents/11/metrics/links'))
+          .with(query: { unique: "false" })
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        client.get_newsletter_content_metrics_links(5, 11, unique: false)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "does not send nil values" do
+        stub = stub_request(:get, api_uri('/v1/newsletters/5/contents/11/metrics/links'))
+          .with(query: { steps: "12" })
+          .to_return(status: 200, body: links_body.to_json, headers: {})
+
+        client.get_newsletter_content_metrics_links(5, 11, period: nil, steps: 12, unique: nil)
 
         expect(stub).to have_been_requested
       end
