@@ -1211,6 +1211,43 @@ end
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.create_collection(name: "products")`.
 
+### Manage assets
+
+The asset library holds the images and PDFs your messages use, in folders. You can list, upload, rename, move and delete files and folders using the `APIClient`. Files and folders have numeric ids; a `parent_folder_id` of 0, or none, is the root.
+
+* `list_assets(options)` and `list_asset_folders(options)`: list files or folders, as `{ "assets" => [...], "meta" => {...} }` or `{ "folders" => [...], "meta" => {...} }`. `options` takes `:parent_folder_id`, `:direct_descendants_only` (`true` for only what is directly in that folder, `false` for its whole subtree), `:page` (from 1) and `:limit` (1 to 10000, default 1000). The `meta` has the `pagination` (`page`, `limit`, `total`) and the filters used.
+* `get_asset(asset_id)` and `get_asset_folder(folder_id)`: one file, as `{ "asset" => {...} }` with its `path` (the URL it is served from) and `size`, or one folder, as `{ "folder" => {...} }`.
+* `create_asset(file)`: upload a file as multipart/form-data. `file` takes `:data` (the bytes as a String, or an IO), `:filename` (required), `:content_type` (taken from the filename extension when left out), `:name` (the filename when left out) and `:parent_folder_id`. The API takes BMP, JPEG, PNG and GIF images and PDFs up to 2 MB, images up to 4096px on each side. Returns `{ "asset" => {...} }`.
+* `create_asset_folder(folder)`: create a folder, like `{ name: "Banners", parent_folder_id: 12 }`. The name must be unique in its parent folder. Returns `{ "folder" => {...} }`.
+* `update_asset(asset_id, updates)` and `update_asset_folder(folder_id, updates)`: rename (`:name`) or move (`:parent_folder_id`, `nil` for the root) a file or folder. A file's contents can't be changed. Returns `nil`.
+* `delete_asset(asset_id)` and `delete_asset_folder(folder_id)`: delete a file, or an empty folder. Returns `nil`.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  folder = client.create_asset_folder(name: "Banners")["folder"]
+  asset = client.create_asset(
+    data: File.binread("spring-sale.png"),
+    filename: "spring-sale.png",
+    parent_folder_id: folder["id"]
+  )["asset"]
+  puts asset["path"]
+
+  client.update_asset(asset["id"], name: "Spring sale")
+  client.list_assets(parent_folder_id: folder["id"])["assets"].each { |file| puts file["name"] }
+
+  client.delete_asset(asset["id"])
+  client.delete_asset_folder(folder["id"])
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_assets`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:

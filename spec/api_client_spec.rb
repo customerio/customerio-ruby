@@ -1,6 +1,7 @@
 require 'spec_helper'
 require 'json'
 require 'base64'
+require 'stringio'
 require 'tempfile'
 
 describe Customerio::APIClient do
@@ -6814,6 +6815,483 @@ describe Customerio::APIClient do
 
         expect { client.delete_collection_source("nope") }.to(
           raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("404") }
+        )
+      end
+    end
+  end
+
+  context "assets" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    # Splits a multipart/form-data request body into
+    # { name => { headers: "...", value: "..." } }, checking its boundary.
+    def multipart_parts(request)
+      boundary = request.headers["Content-Type"][/\Amultipart\/form-data; boundary=(\S+)\z/, 1]
+      expect(boundary).not_to be_nil
+      body = request.body.b
+      expect(body).to end_with("--#{boundary}--\r\n")
+
+      body.split("--#{boundary}")[1...-1].to_h do |part|
+        headers, value = part.delete_prefix("\r\n").delete_suffix("\r\n").split("\r\n\r\n", 2)
+        [headers[/name="([^"]*)"/, 1], { headers: headers, value: value }]
+      end
+    end
+
+    let(:asset) do
+      {
+        id: 41, name: "logo.png", parent_folder_id: 12, path: "https://example.com/images/logo.png",
+        size: 68, created: 1773856017, updated: 1773856017,
+      }
+    end
+
+    let(:folder) do
+      { id: 12, name: "Banners", parent_folder_id: nil, created: 1773856017, updated: 1773856017 }
+    end
+
+    let(:png) { "\x89PNG\r\n\x1A\n\x00\x00\x00\rIHDR".b }
+
+    describe "#list_assets" do
+      it "sends a GET request to the assets path" do
+        body = { assets: [asset], meta: { pagination: { page: 1, limit: 1000, total: 1 }, filters: { parent_folder_id: nil, direct_descendants_only: false } } }
+        stub = stub_request(:get, api_uri('/v1/assets'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_assets).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+        expect(
+          a_request(:get, api_uri('/v1/assets')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "sends the folder filter and paging options, and drops nil values and unknown keys" do
+        stub = stub_request(:get, api_uri('/v1/assets?parent_folder_id=12&direct_descendants_only=true&page=2&limit=50'))
+          .to_return(status: 200, body: { assets: [], meta: {} }.to_json, headers: {})
+        falsey = stub_request(:get, api_uri('/v1/assets?parent_folder_id=0&direct_descendants_only=false'))
+          .to_return(status: 200, body: { assets: [], meta: {} }.to_json, headers: {})
+
+        client.list_assets(parent_folder_id: 12, direct_descendants_only: true, page: 2, limit: 50, sort: "asc", name: nil)
+        client.list_assets(parent_folder_id: 0, direct_descendants_only: false, page: nil)
+
+        expect(stub).to have_been_requested
+        expect(falsey).to have_been_requested
+      end
+
+      it "raises an error when options is not a hash" do
+        expect { client.list_assets("page=2") }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles a bad option (400)" do
+        stub_request(:get, api_uri('/v1/assets?limit=0'))
+          .to_return(status: 400, body: { meta: { error: "limit must be an integer between 1 and 10000" } }.to_json, headers: {})
+
+        expect { client.list_assets(limit: 0) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("400")
+            expect(error.message).to eq("limit must be an integer between 1 and 10000")
+          }
+        )
+      end
+    end
+
+    describe "#get_asset" do
+      it "sends a GET request to the asset path" do
+        body = { asset: asset }
+        stub = stub_request(:get, api_uri('/v1/assets/files/41'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_asset(41)).to eq(JSON.parse(body.to_json))
+        expect(client.get_asset("41")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the asset id is not a whole number" do
+        [nil, "", "abc", "41/../1", "1.5", 1.5, -41].each do |asset_id|
+          expect {
+            client.get_asset(asset_id)
+          }.to raise_error(ArgumentError, "asset_id must be a whole number")
+        end
+      end
+
+      it "handles an unknown asset (404)" do
+        stub_request(:get, api_uri('/v1/assets/files/40'))
+          .to_return(status: 404, body: "asset not found", headers: {})
+
+        expect { client.get_asset(40) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("404") }
+        )
+      end
+    end
+
+    describe "#create_asset" do
+      it "uploads the file as multipart/form-data to the files path" do
+        body = { asset: asset }
+        stub = stub_request(:post, api_uri('/v1/assets/files'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.create_asset(data: png, filename: "logo.png", name: "Logo", parent_folder_id: 12)).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+        expect(
+          a_request(:post, api_uri('/v1/assets/files')).with { |request|
+            parts = multipart_parts(request)
+            expect(parts.keys).to eq(["file", "name", "parent_folder_id"])
+            expect(parts["file"][:headers]).to eq(
+              "Content-Disposition: form-data; name=\"file\"; filename=\"logo.png\"\r\nContent-Type: image/png"
+            )
+            expect(parts["file"][:value]).to eq(png)
+            expect(parts["name"]).to eq(headers: "Content-Disposition: form-data; name=\"name\"", value: "Logo")
+            expect(parts["parent_folder_id"][:value]).to eq("12")
+            true
+          }
+        ).to have_been_made
+      end
+
+      it "sends only the file when no name or folder is given, and takes string keys" do
+        stub_request(:post, api_uri('/v1/assets/files'))
+          .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
+
+        client.create_asset("data" => png, "filename" => "logo.png")
+
+        expect(
+          a_request(:post, api_uri('/v1/assets/files')).with { |request|
+            multipart_parts(request).keys == ["file"]
+          }
+        ).to have_been_made
+      end
+
+      it "takes the content type from the filename extension, or the one given" do
+        stub_request(:post, api_uri('/v1/assets/files'))
+          .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
+
+        types = []
+        allow(client.instance_variable_get(:@client)).to receive(:request_multipart).and_wrap_original do |original, *args|
+          types << args[2].first[2][:content_type]
+          original.call(*args)
+        end
+
+        %w[a.bmp a.GIF a.jpeg a.JPG a.pdf a.png a.svg noextension].each do |filename|
+          client.create_asset(data: png, filename: filename)
+        end
+        client.create_asset(data: png, filename: "logo.png", content_type: "image/gif")
+        client.create_asset(data: png, filename: "logo.png", content_type: "")
+
+        expect(types).to eq(
+          ["image/bmp", "image/gif", "image/jpeg", "image/jpeg", "application/pdf", "image/png", nil, nil, "image/gif", "image/png"]
+        )
+      end
+
+      it "sends a file part without a content type when none is known" do
+        stub_request(:post, api_uri('/v1/assets/files'))
+          .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
+
+        client.create_asset(data: "x", filename: "notes")
+
+        expect(
+          a_request(:post, api_uri('/v1/assets/files')).with { |request|
+            multipart_parts(request)["file"][:headers] == "Content-Disposition: form-data; name=\"file\"; filename=\"notes\""
+          }
+        ).to have_been_made
+      end
+
+      it "reads the data from an IO" do
+        stub_request(:post, api_uri('/v1/assets/files'))
+          .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
+
+        client.create_asset(data: StringIO.new(png), filename: "logo.png")
+
+        expect(
+          a_request(:post, api_uri('/v1/assets/files')).with { |request|
+            multipart_parts(request)["file"][:value] == png
+          }
+        ).to have_been_made
+      end
+
+      it "escapes quotes and line breaks in the filename" do
+        stub_request(:post, api_uri('/v1/assets/files'))
+          .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
+
+        client.create_asset(data: png, filename: "a\"b\r\nc.png", name: "caf\u00e9")
+
+        expect(
+          a_request(:post, api_uri('/v1/assets/files')).with { |request|
+            parts = multipart_parts(request)
+            parts["file"][:headers].include?("filename=\"a%22b%0D%0Ac.png\"") &&
+              parts["name"][:value] == "caf\u00e9".b
+          }
+        ).to have_been_made
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "logo.png", []].each do |bad|
+          expect { client.create_asset(bad) }.to raise_error(ArgumentError, "file must be a hash")
+        end
+
+        [nil, 1, ["x"]].each do |data|
+          expect {
+            client.create_asset(data: data, filename: "logo.png")
+          }.to raise_error(ArgumentError, "data must be a string or an IO")
+        end
+
+        [nil, "", "  ", 1].each do |filename|
+          expect {
+            client.create_asset(data: png, filename: filename)
+          }.to raise_error(ArgumentError, "filename must be a non-empty string")
+        end
+
+        ["", "abc", 1.5, -1].each do |parent_folder_id|
+          expect {
+            client.create_asset(data: png, filename: "logo.png", parent_folder_id: parent_folder_id)
+          }.to raise_error(ArgumentError, "parent_folder_id must be a whole number")
+        end
+
+        expect(a_request(:post, api_uri('/v1/assets/files'))).not_to have_been_made
+      end
+
+      it "handles a refused file (400) and a taken name (409)" do
+        stub_request(:post, api_uri('/v1/assets/files'))
+          .to_return(status: 400, body: { meta: { error: "File is larger than 2 MB" } }.to_json, headers: {})
+          .then.to_return(status: 409, body: "exists", headers: {})
+
+        expect { client.create_asset(data: png, filename: "logo.png") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("400")
+            expect(error.message).to eq("File is larger than 2 MB")
+          }
+        )
+        expect { client.create_asset(data: png, filename: "logo.png") }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("409") }
+        )
+      end
+    end
+
+    describe "#update_asset" do
+      it "sends a PUT request with the updates to the asset path and returns nil on 204" do
+        stub = stub_request(:put, api_uri('/v1/assets/files/41'))
+          .with(headers: request_headers, body: json(name: "logo-2.png", parent_folder_id: nil))
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.update_asset(41, name: "logo-2.png", parent_folder_id: nil)).to be_nil
+        expect(client.update_asset("41", name: "logo-2.png", parent_folder_id: nil)).to be_nil
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "", "abc", 1.5, -41].each do |asset_id|
+          expect {
+            client.update_asset(asset_id, name: "logo.png")
+          }.to raise_error(ArgumentError, "asset_id must be a whole number")
+        end
+
+        [nil, "logo.png", []].each do |bad|
+          expect {
+            client.update_asset(41, bad)
+          }.to raise_error(ArgumentError, "updates must be a hash")
+        end
+      end
+
+      it "handles a taken name (409)" do
+        stub_request(:put, api_uri('/v1/assets/files/41'))
+          .to_return(status: 409, body: "exists", headers: {})
+
+        expect { client.update_asset(41, name: "taken.png") }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("409") }
+        )
+      end
+    end
+
+    describe "#delete_asset" do
+      it "sends a DELETE request to the asset path and returns nil on 204" do
+        stub = stub_request(:delete, api_uri('/v1/assets/files/41'))
+          .with(headers: get_request_headers)
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.delete_asset(41)).to be_nil
+        expect(client.delete_asset("41")).to be_nil
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the asset id is not a whole number" do
+        [nil, "", "abc", 1.5, -41].each do |asset_id|
+          expect {
+            client.delete_asset(asset_id)
+          }.to raise_error(ArgumentError, "asset_id must be a whole number")
+        end
+      end
+
+      it "handles an asset in use (400)" do
+        stub_request(:delete, api_uri('/v1/assets/files/41'))
+          .to_return(status: 400, body: { meta: { error: "asset is in use" } }.to_json, headers: {})
+
+        expect { client.delete_asset(41) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("400") }
+        )
+      end
+    end
+
+    describe "#list_asset_folders" do
+      it "sends a GET request to the folders path" do
+        body = { folders: [folder], meta: { pagination: { page: 1, limit: 1000, total: 1 }, filters: { parent_folder_id: nil, direct_descendants_only: false } } }
+        stub = stub_request(:get, api_uri('/v1/assets/folders'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_asset_folders).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends the folder filter and paging options, and drops nil values and unknown keys" do
+        stub = stub_request(:get, api_uri('/v1/assets/folders?parent_folder_id=12&direct_descendants_only=false&page=3&limit=10'))
+          .to_return(status: 200, body: { folders: [], meta: {} }.to_json, headers: {})
+
+        client.list_asset_folders(parent_folder_id: 12, direct_descendants_only: false, page: 3, limit: 10, name: "x", sort: nil)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when options is not a hash" do
+        expect { client.list_asset_folders(nil) }.to raise_error(ArgumentError, "options must be a hash")
+      end
+    end
+
+    describe "#get_asset_folder" do
+      it "sends a GET request to the folder path" do
+        body = { folder: folder }
+        stub = stub_request(:get, api_uri('/v1/assets/folders/12'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_asset_folder(12)).to eq(JSON.parse(body.to_json))
+        expect(client.get_asset_folder("12")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the folder id is not a whole number" do
+        [nil, "", "abc", "12/../1", 1.5, -12].each do |folder_id|
+          expect {
+            client.get_asset_folder(folder_id)
+          }.to raise_error(ArgumentError, "folder_id must be a whole number")
+        end
+      end
+
+      it "handles an unknown folder (404)" do
+        stub_request(:get, api_uri('/v1/assets/folders/11'))
+          .to_return(status: 404, body: "folder not found", headers: {})
+
+        expect { client.get_asset_folder(11) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("404") }
+        )
+      end
+    end
+
+    describe "#create_asset_folder" do
+      it "sends a POST request with the folder to the folders path" do
+        new_folder = { name: "Banners", parent_folder_id: 3 }
+        body = { folder: folder.merge(parent_folder_id: 3) }
+        stub = stub_request(:post, api_uri('/v1/assets/folders'))
+          .with(headers: request_headers, body: json(new_folder))
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.create_asset_folder(new_folder)).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "takes a string name key" do
+        stub = stub_request(:post, api_uri('/v1/assets/folders'))
+          .with(body: json("name" => "Banners"))
+          .to_return(status: 200, body: { folder: folder }.to_json, headers: {})
+
+        client.create_asset_folder("name" => "Banners")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "Banners", []].each do |bad|
+          expect { client.create_asset_folder(bad) }.to raise_error(ArgumentError, "folder must be a hash")
+        end
+
+        [{}, { name: nil }, { name: "" }, { name: "  " }, { name: 1 }].each do |bad|
+          expect { client.create_asset_folder(bad) }.to raise_error(ArgumentError, "name must be a non-empty string")
+        end
+      end
+
+      it "handles a taken name (409)" do
+        stub_request(:post, api_uri('/v1/assets/folders'))
+          .to_return(status: 409, body: "exists", headers: {})
+
+        expect { client.create_asset_folder(name: "Banners") }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("409") }
+        )
+      end
+    end
+
+    describe "#update_asset_folder" do
+      it "sends a PUT request with the updates to the folder path and returns nil on 204" do
+        stub = stub_request(:put, api_uri('/v1/assets/folders/12'))
+          .with(headers: request_headers, body: json(name: "Headers"))
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.update_asset_folder(12, name: "Headers")).to be_nil
+        expect(client.update_asset_folder("12", name: "Headers")).to be_nil
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when an argument is invalid" do
+        [nil, "", "abc", 1.5, -12].each do |folder_id|
+          expect {
+            client.update_asset_folder(folder_id, name: "Headers")
+          }.to raise_error(ArgumentError, "folder_id must be a whole number")
+        end
+
+        [nil, "Headers", []].each do |bad|
+          expect {
+            client.update_asset_folder(12, bad)
+          }.to raise_error(ArgumentError, "updates must be a hash")
+        end
+      end
+
+      it "handles a move into its own subfolder (400)" do
+        stub_request(:put, api_uri('/v1/assets/folders/12'))
+          .to_return(status: 400, body: { meta: { error: "cycle" } }.to_json, headers: {})
+
+        expect { client.update_asset_folder(12, parent_folder_id: 13) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("400") }
+        )
+      end
+    end
+
+    describe "#delete_asset_folder" do
+      it "sends a DELETE request to the folder path and returns nil" do
+        stub = stub_request(:delete, api_uri('/v1/assets/folders/12'))
+          .with(headers: get_request_headers)
+          .to_return(status: 204, body: "", headers: {})
+          .then.to_return(status: 200, body: "null", headers: {})
+
+        expect(client.delete_asset_folder(12)).to be_nil
+        expect(client.delete_asset_folder("12")).to be_nil
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the folder id is not a whole number" do
+        [nil, "", "abc", 1.5, -12].each do |folder_id|
+          expect {
+            client.delete_asset_folder(folder_id)
+          }.to raise_error(ArgumentError, "folder_id must be a whole number")
+        end
+      end
+
+      it "handles a folder that isn't empty (400)" do
+        stub_request(:delete, api_uri('/v1/assets/folders/12'))
+          .to_return(status: 400, body: { meta: { error: "folder is not empty" } }.to_json, headers: {})
+
+        expect { client.delete_asset_folder(12) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("400") }
         )
       end
     end
