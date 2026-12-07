@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.7.0](https://github.com/customerio/customerio-ruby/compare/v6.6.0...v6.7.0) (2026-12-07)
+
+
+### Features
+
+* **api:** accept limit and sort on get_campaign_actions ([#191](https://github.com/customerio/customerio-ruby/issues/191)) ([cbc49fd](https://github.com/customerio/customerio-ruby/commit/cbc49fdd276dbc0f8d3965919f87f5028d7f3b71))
+* **api:** add collection, content, sync and source read requests ([#195](https://github.com/customerio/customerio-ruby/issues/195)) ([f1422aa](https://github.com/customerio/customerio-ruby/commit/f1422aaf49b5f6e98848914297027878519765ea))
+* **api:** add collection, content, sync, write and source write requests ([#196](https://github.com/customerio/customerio-ruby/issues/196)) ([0f5f0b7](https://github.com/customerio/customerio-ruby/commit/0f5f0b7795753c5fcdb0fc6173bc5ebd3f700ebc))
+* **api:** add one-time send create, delete, send and schedule requests ([#194](https://github.com/customerio/customerio-ruby/issues/194)) ([adb0543](https://github.com/customerio/customerio-ruby/commit/adb0543fdca44d17554a291da6877529035ec471))
+* **api:** add one-time send variant, translation and test group requests ([#193](https://github.com/customerio/customerio-ruby/issues/193)) ([9f3efbe](https://github.com/customerio/customerio-ruby/commit/9f3efbebd1c7edd09641aa6231baa2845a475e27))
+* **broadcasts:** accept phone numbers on trigger_broadcast ([#192](https://github.com/customerio/customerio-ruby/issues/192)) ([f172e65](https://github.com/customerio/customerio-ruby/commit/f172e65b5768a16fe167a247a25e26b846cf783a))
+
 ## [6.6.0](https://github.com/customerio/customerio-ruby/compare/v6.5.0...v6.6.0) (2026-12-07)
 
 
