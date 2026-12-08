@@ -6,6 +6,22 @@ require "net/http"
 
 module Customerio
   class APIClient
+    # The options #list_assets and #list_asset_folders send.
+    ASSET_LIST_OPTIONS = %i[parent_folder_id direct_descendants_only page limit].freeze
+    private_constant :ASSET_LIST_OPTIONS
+
+    # The MIME type #create_asset sends for a file extension when it isn't
+    # given one: the types the API accepts.
+    ASSET_CONTENT_TYPES = {
+      "bmp" => "image/bmp",
+      "gif" => "image/gif",
+      "jpeg" => "image/jpeg",
+      "jpg" => "image/jpeg",
+      "pdf" => "application/pdf",
+      "png" => "image/png"
+    }.freeze
+    private_constant :ASSET_CONTENT_TYPES
+
     def initialize(app_key, options = {})
       options = options.dup
       options[:region] = Regions::US if options[:region].nil?
@@ -1670,6 +1686,137 @@ module Customerio
       deliver(collections_path("sources", escape(source_id)), nil, :delete)
     end
 
+    # Lists the file assets in the workspace: the images and PDFs in its
+    # asset library. options takes:
+    #   :parent_folder_id        - only files in this folder, by its numeric
+    #                              id; 0 or left out is the root
+    #   :direct_descendants_only - true for only the files directly in that
+    #                              folder, false (the default) for its whole
+    #                              subtree. Left out with no folder, every
+    #                              file in the workspace is listed.
+    #   :page                    - the page, from 1 (the default)
+    #   :limit                   - files per page, 1 to 10000 (default 1000)
+    #
+    # Other keys are not sent, nor are nil values. Returns the parsed
+    # response, `{ "assets" => [...], "meta" => { "pagination" => {...}, "filters" => {...} } }`,
+    # where the pagination has the `page`, `limit` and `total`.
+    def list_assets(options = {})
+      deliver(with_query(assets_path, options, ASSET_LIST_OPTIONS), nil, :get)
+    end
+
+    # Gets a file asset by its numeric id. Returns the parsed response,
+    # `{ "asset" => {...} }`, with its `name`, `parent_folder_id`, `path`
+    # (the URL the file is served from) and `size` in bytes. The API answers
+    # 404 for a folder's id.
+    def get_asset(asset_id)
+      validate_whole_number!(asset_id, "asset_id")
+
+      deliver(assets_path("files", asset_id), nil, :get)
+    end
+
+    # Uploads a file to the asset library, as multipart/form-data. file is a
+    # Hash:
+    #   :data             - the file's bytes, a String (read it with
+    #                       File.binread) or an IO to read them from; required
+    #   :filename         - the file's name, like "logo.png"; a non-empty
+    #                       String, required. It is the asset's name unless
+    #                       you send :name.
+    #   :content_type     - the file's MIME type. Left out, it comes from the
+    #                       :filename extension (.bmp, .gif, .jpg, .jpeg, .png
+    #                       or .pdf).
+    #   :name             - the asset's name
+    #   :parent_folder_id - the numeric id of the folder to put it in; 0 or
+    #                       left out is the root
+    #
+    # The API takes BMP, JPEG, PNG and GIF images and PDFs, up to 2 MB, with
+    # images up to 4096px on each side. Returns the parsed response,
+    # `{ "asset" => {...} }`, with the new asset's numeric `id`.
+    def create_asset(file)
+      validate_hash!(file, "file")
+
+      parts = [asset_file_part(file)]
+      name = hash_value(file, :name)
+      parts << ["name", name] unless name.nil?
+      parent_folder_id = hash_value(file, :parent_folder_id)
+      unless parent_folder_id.nil?
+        validate_whole_number!(parent_folder_id, "parent_folder_id")
+        parts << ["parent_folder_id", parent_folder_id]
+      end
+
+      handle_response(@client.request_multipart(:post, assets_path("files"), parts))
+    end
+
+    # Renames a file asset or moves it to another folder, by its numeric id.
+    # updates is a Hash, sent as given, with one or both of :name and
+    # :parent_folder_id (a folder's numeric id, or nil to move it to the
+    # root); the file itself can't be changed. Returns nil, because the API
+    # answers 204 No Content.
+    def update_asset(asset_id, updates)
+      validate_whole_number!(asset_id, "asset_id")
+      validate_hash!(updates, "updates")
+
+      deliver(assets_path("files", asset_id), updates, :put)
+    end
+
+    # Deletes a file asset by its numeric id. The API answers 400 for an
+    # asset in use. Returns nil, because the API answers 204 No Content.
+    def delete_asset(asset_id)
+      validate_whole_number!(asset_id, "asset_id")
+
+      deliver(assets_path("files", asset_id), nil, :delete)
+    end
+
+    # Lists the folders of the asset library. options takes the keys
+    # #list_assets takes, for folders: :parent_folder_id,
+    # :direct_descendants_only, :page and :limit. Other keys are not sent,
+    # nor are nil values. Returns the parsed response,
+    # `{ "folders" => [...], "meta" => { "pagination" => {...}, "filters" => {...} } }`.
+    def list_asset_folders(options = {})
+      deliver(with_query(assets_path("folders"), options, ASSET_LIST_OPTIONS), nil, :get)
+    end
+
+    # Gets an asset folder by its numeric id. Returns the parsed response,
+    # `{ "folder" => {...} }`, with its `name` and `parent_folder_id`.
+    def get_asset_folder(folder_id)
+      validate_whole_number!(folder_id, "folder_id")
+
+      deliver(assets_path("folders", folder_id), nil, :get)
+    end
+
+    # Creates an asset folder. folder is a Hash, sent as given, like
+    # `{ name: "Banners", parent_folder_id: 12 }`: :name is a non-empty
+    # String, unique among the folders in the same parent, and
+    # :parent_folder_id is the numeric id of the folder to create it in (0
+    # or left out is the root). The API answers 409 when the name is taken.
+    # Returns the parsed response, `{ "folder" => {...} }`, with the new
+    # folder's numeric `id`.
+    def create_asset_folder(folder)
+      validate_hash!(folder, "folder")
+      validate_non_empty_string!(hash_value(folder, :name), "name")
+
+      deliver(assets_path("folders"), folder)
+    end
+
+    # Renames an asset folder or moves it, by its numeric id. updates is a
+    # Hash, sent as given, with one or both of :name and :parent_folder_id (a
+    # folder's numeric id, or nil to move it to the root). A folder can't
+    # move into itself or one of its subfolders. Returns nil, because the API
+    # answers 204 No Content.
+    def update_asset_folder(folder_id, updates)
+      validate_whole_number!(folder_id, "folder_id")
+      validate_hash!(updates, "updates")
+
+      deliver(assets_path("folders", folder_id), updates, :put)
+    end
+
+    # Deletes an empty asset folder by its numeric id. The API answers 400
+    # while the folder still holds files or folders. Returns nil.
+    def delete_asset_folder(folder_id)
+      validate_whole_number!(folder_id, "folder_id")
+
+      deliver(assets_path("folders", folder_id), nil, :delete)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -1695,8 +1842,11 @@ module Customerio
     # successful body is JSON Lines, one JSON value per line, and comes back
     # as an Array of them.
     def deliver(path, message, method = :post, json_lines: false)
-      response = @client.request(method, path, message)
+      handle_response(@client.request(method, path, message), json_lines: json_lines)
+    end
 
+    # Returns the parsed body of a response, as #deliver describes.
+    def handle_response(response, json_lines: false)
       case response
       when Net::HTTPNoContent
         nil
@@ -1757,6 +1907,27 @@ module Customerio
     def validate_non_empty_string!(value, name)
       valid = value.is_a?(String) && !value.strip.empty?
       raise ArgumentError, "#{name} must be a non-empty string" unless valid
+    end
+
+    # Builds the multipart file part of #create_asset from its file Hash.
+    def asset_file_part(file)
+      data = hash_value(file, :data)
+      data = data.read if data.respond_to?(:read)
+      raise ArgumentError, "data must be a string or an IO" unless data.is_a?(String)
+
+      filename = hash_value(file, :filename)
+      validate_non_empty_string!(filename, "filename")
+
+      content_type = hash_value(file, :content_type)
+      content_type = nil if content_type.is_a?(String) && content_type.strip.empty?
+      content_type ||= ASSET_CONTENT_TYPES[File.extname(filename).delete_prefix(".").downcase]
+
+      ["file", data, { filename: filename, content_type: content_type }]
+    end
+
+    # Reads a key from a Hash that may have symbol or string keys.
+    def hash_value(hash, key)
+      hash.fetch(key) { hash[key.to_s] }
     end
 
     def escape(value)
@@ -1860,6 +2031,10 @@ module Customerio
 
     def collections_path(*segments)
       ["/v1/collections", *segments].join("/")
+    end
+
+    def assets_path(*segments)
+      ["/v1/assets", *segments].join("/")
     end
   end
 end

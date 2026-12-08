@@ -97,4 +97,67 @@ describe Customerio::BaseClient do
       expect(api_client.request_and_verify_response(:put, '/some/path', "").body).to eq("Test")
     end
   end
+
+  describe "#request_multipart" do
+    it "sends the parts as multipart/form-data with the client's auth" do
+      stub = stub_request(:post, api_uri('/some/path'))
+        .with(headers: { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION })
+        .to_return(status: 200, body: "{}", headers: {})
+
+      parts = [["file", "\x89PNG\x00".b, { filename: "a\"b.png", content_type: "image/png" }], ["name", "Logo"], ["parent_folder_id", 12]]
+      response = api_client.request_multipart(:post, '/some/path', parts)
+
+      expect(response.body).to eq("{}")
+      expect(stub).to have_been_requested
+      expect(
+        a_request(:post, api_uri('/some/path')).with { |request|
+          boundary = request.headers["Content-Type"][/\Amultipart\/form-data; boundary=(\S+)\z/, 1]
+          expected = [
+            "--#{boundary}",
+            "Content-Disposition: form-data; name=\"file\"; filename=\"a%22b.png\"",
+            "Content-Type: image/png",
+            "",
+            "\x89PNG\x00".b,
+            "--#{boundary}",
+            "Content-Disposition: form-data; name=\"name\"",
+            "",
+            "Logo",
+            "--#{boundary}",
+            "Content-Disposition: form-data; name=\"parent_folder_id\"",
+            "",
+            "12",
+            "--#{boundary}--",
+            "",
+          ].map(&:b).join("\r\n")
+          !boundary.nil? && request.body.b == expected
+        }
+      ).to have_been_made
+    end
+
+    it "sends a file part without a content type when none is given" do
+      stub_request(:post, api_uri('/some/path')).to_return(status: 200, body: "{}", headers: {})
+
+      api_client.request_multipart(:post, '/some/path', [["file", "x", { filename: "notes" }]])
+
+      expect(
+        a_request(:post, api_uri('/some/path')).with { |request|
+          request.body.include?("Content-Disposition: form-data; name=\"file\"; filename=\"notes\"\r\n\r\nx\r\n")
+        }
+      ).to have_been_made
+    end
+
+    it "uses a new boundary for each request" do
+      stub_request(:post, api_uri('/some/path')).to_return(status: 200, body: "{}", headers: {})
+      boundaries = []
+      2.times { api_client.request_multipart(:post, '/some/path', [["name", "Logo"]]) }
+
+      expect(
+        a_request(:post, api_uri('/some/path')).with { |request|
+          boundaries << request.headers["Content-Type"]
+          true
+        }
+      ).to have_been_made.twice
+      expect(boundaries.uniq.size).to eq(2)
+    end
+  end
 end
