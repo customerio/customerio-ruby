@@ -1922,6 +1922,14 @@ module Customerio
       deliver(subscription_center_path(escape(customer_id), "token"), nil, :get)
     end
 
+    # Lists the IP addresses Customer.io sends from, for allowlisting.
+    # Returns the parsed response, `{ "ip_addresses" => [...] }`, each item an
+    # IP address as a plain String, such as "35.188.196.183". Takes no
+    # parameters.
+    def list_ip_addresses
+      deliver(ip_addresses_path, nil, :get)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -2168,6 +2176,10 @@ module Customerio
 
     def subscription_center_path(*segments)
       ["/v1/subscription_center", *segments].join("/")
+    end
+
+    def ip_addresses_path
+      "/v1/info/ip_addresses"
     end
   end
 end

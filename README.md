@@ -1305,6 +1305,24 @@ end
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_subscription_topics`.
 
+### List Customer.io's IP addresses
+
+The `APIClient` lists the IP addresses Customer.io sends from, for allowlisting.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  client.list_ip_addresses["ip_addresses"].each { |address| puts address }
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+`list_ip_addresses` returns `{ "ip_addresses" => [...] }`, each item an IP address as a plain string, such as `"35.188.196.183"`. It takes no parameters. With the one-key client, the same call is on `cio.api_client`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:

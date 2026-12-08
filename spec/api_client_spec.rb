@@ -7733,4 +7733,48 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "info" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    describe "#list_ip_addresses" do
+      it "sends a GET request to the IP addresses path" do
+        body = { ip_addresses: ["35.188.196.183", "104.198.177.219"] }
+
+        stub = stub_request(:get, api_uri('/v1/info/ip_addresses'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_ip_addresses).to eq("ip_addresses" => ["35.188.196.183", "104.198.177.219"])
+        expect(stub).to have_been_requested
+      end
+
+      it "sends no body, no Content-Type and no query string" do
+        stub_request(:get, api_uri('/v1/info/ip_addresses'))
+          .to_return(status: 200, body: { ip_addresses: [] }.to_json, headers: {})
+
+        expect(client.list_ip_addresses).to eq("ip_addresses" => [])
+
+        expect(
+          a_request(:get, api_uri('/v1/info/ip_addresses')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type") && request.uri.query.nil?
+          }
+        ).to have_been_made
+      end
+
+      it "handles failures (5xx)" do
+        stub_request(:get, api_uri('/v1/info/ip_addresses'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_ip_addresses }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+  end
 end
