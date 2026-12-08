@@ -8267,5 +8267,204 @@ describe Customerio::APIClient do
         )
       end
     end
+
+    let(:audit_log_entry) do
+      {
+        id: 9001, timestamp: 1764547200, account_id: 0, user_id: 7, service_account_id: nil,
+        ip_addr: "192.0.2.1", object_type: "Segment", object_id: "12", version: 2, action: "Updated",
+        data: { name: "VIPs" }, meta: {}, changed_from: { name: "Fans" }, changed_to: { name: "VIPs" }
+      }
+    end
+
+    let(:audit_log_page) do
+      {
+        data: [audit_log_entry],
+        users: [{ user_id: 7, email: "person@example.com", deleted: nil }],
+        pagination: { limit: 20, sort_order: "desc", next_cursor: 9000 }
+      }
+    end
+
+    let(:audit_log_query) do
+      {
+        limit: 50, sort_order: "asc", cursor: 9000, user_id: 7, service_account_id: 3,
+        ip_addr: "192.0.2.", start_time: "2026-11-01T00:00:00Z", end_time: "2026-11-30T23:59:59Z",
+        object_type: "Segment", object_id: "12", action: "updated", attribute_name: "name"
+      }
+    end
+
+    describe "#list_audit_logs" do
+      it "sends a GET request to the audit logs path and returns the parsed response" do
+        stub = stub_request(:get, api_uri('/v1/audit_logs'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: audit_log_page.to_json, headers: {})
+
+        expect(client.list_audit_logs).to eq(JSON.parse(audit_log_page.to_json))
+        expect(client.list_audit_logs({})).to eq(JSON.parse(audit_log_page.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body, no Content-Type and no query string without options" do
+        stub_request(:get, api_uri('/v1/audit_logs'))
+          .to_return(status: 200, body: audit_log_page.to_json, headers: {})
+
+        expect(client.list_audit_logs["pagination"]["next_cursor"]).to eq(9000)
+
+        expect(
+          a_request(:get, api_uri('/v1/audit_logs')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type") && request.uri.query.nil?
+          }
+        ).to have_been_made
+      end
+
+      it "sends the twelve filters and the campaign filters as a query string, drops other keys and nil values" do
+        query = audit_log_query.merge(campaign_id: 44, campaign_type: "triggered_broadcast")
+        stub = stub_request(:get, api_uri('/v1/audit_logs'))
+          .with(headers: get_request_headers, query: query.transform_values(&:to_s))
+          .to_return(status: 200, body: audit_log_page.to_json, headers: {})
+
+        client.list_audit_logs(query.merge(workspace_ids: "1,2"))
+        client.list_audit_logs(query.merge(export_id: nil))
+
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "does not send nil values" do
+        stub = stub_request(:get, api_uri('/v1/audit_logs'))
+          .with(headers: get_request_headers, query: { object_type: "Campaign", campaign_type: "exclude_triggered_broadcast" })
+          .to_return(status: 200, body: audit_log_page.to_json, headers: {})
+
+        client.list_audit_logs(object_type: "Campaign", campaign_type: "exclude_triggered_broadcast", cursor: nil, campaign_id: nil)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when options is not a hash" do
+        expect {
+          client.list_audit_logs("limit=2")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles failures (400)" do
+        stub_request(:get, api_uri('/v1/audit_logs'))
+          .with(query: { start_time: "yesterday" })
+          .to_return(status: 400, body: "invalid start_time", headers: {})
+
+        expect { client.list_audit_logs(start_time: "yesterday") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("invalid start_time")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#get_audit_log" do
+      it "sends a GET request to the audit log path and returns the parsed response" do
+        body = { data: audit_log_entry, user: { user_id: 7, email: "person@example.com", deleted: nil } }
+
+        stub = stub_request(:get, api_uri('/v1/audit_logs/9001'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_audit_log(9001)).to eq(JSON.parse(body.to_json))
+        expect(client.get_audit_log("9001")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the audit log id is not a whole number" do
+        [nil, "", "abc", "9001/x", "1.5", 1.5, -9001, "9001\n"].each do |audit_log_id|
+          expect {
+            client.get_audit_log(audit_log_id)
+          }.to raise_error(ArgumentError, "audit_log_id must be a whole number")
+        end
+      end
+
+      it "handles failures (404)" do
+        stub_request(:get, api_uri('/v1/audit_logs/9001'))
+          .to_return(status: 404, body: "audit log not found", headers: {})
+
+        expect { client.get_audit_log(9001) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("audit log not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+
+    describe "#list_account_audit_logs" do
+      it "sends a GET request to the account audit logs path and returns the parsed response" do
+        stub = stub_request(:get, api_uri('/v1/account/audit_logs'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: audit_log_page.to_json, headers: {})
+
+        expect(client.list_account_audit_logs).to eq(JSON.parse(audit_log_page.to_json))
+        expect(client.list_account_audit_logs({})).to eq(JSON.parse(audit_log_page.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends the twelve filters as a query string, drops the campaign filters, other keys and nil values" do
+        stub = stub_request(:get, api_uri('/v1/account/audit_logs'))
+          .with(headers: get_request_headers, query: audit_log_query.transform_values(&:to_s))
+          .to_return(status: 200, body: audit_log_page.to_json, headers: {})
+
+        client.list_account_audit_logs(audit_log_query.merge(campaign_id: 44, campaign_type: "triggered_broadcast"))
+        client.list_account_audit_logs(audit_log_query.merge(workspace_ids: "1,2", export_id: nil))
+
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when options is not a hash" do
+        expect {
+          client.list_account_audit_logs(nil)
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles failures (403)" do
+        stub_request(:get, api_uri('/v1/account/audit_logs'))
+          .to_return(status: 403, body: "forbidden", headers: {})
+
+        expect { client.list_account_audit_logs }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("forbidden")
+            expect(error.code).to eq("403")
+          }
+        )
+      end
+    end
+
+    describe "#get_account_audit_log" do
+      it "sends a GET request to the account audit log path and returns the parsed response" do
+        body = { data: audit_log_entry.merge(account_id: 5, object_type: "FailedLogin", action: "Created") }
+
+        stub = stub_request(:get, api_uri('/v1/account/audit_logs/9001'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.get_account_audit_log(9001)).to eq(JSON.parse(body.to_json))
+        expect(client.get_account_audit_log("9001")).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "raises an error when the audit log id is not a whole number" do
+        [nil, "", "abc", "9001/x", "1.5", 1.5, -9001, "9001\n"].each do |audit_log_id|
+          expect {
+            client.get_account_audit_log(audit_log_id)
+          }.to raise_error(ArgumentError, "audit_log_id must be a whole number")
+        end
+      end
+
+      it "handles failures (403)" do
+        stub_request(:get, api_uri('/v1/account/audit_logs/9001'))
+          .to_return(status: 403, body: "forbidden", headers: {})
+
+        expect { client.get_account_audit_log(9001) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("forbidden")
+            expect(error.code).to eq("403")
+          }
+        )
+      end
+    end
   end
 end
