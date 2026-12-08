@@ -26,6 +26,18 @@ module Customerio
     ASSET_READ_CHUNK = 64 * 1024
     private_constant :ASSET_READ_CHUNK
 
+    # The options #list_account_audit_logs sends.
+    ACCOUNT_AUDIT_LOG_OPTIONS = %i[
+      limit sort_order cursor user_id service_account_id ip_addr start_time
+      end_time object_type object_id action attribute_name
+    ].freeze
+    private_constant :ACCOUNT_AUDIT_LOG_OPTIONS
+
+    # The options #list_audit_logs sends: the account options and the two
+    # campaign filters.
+    AUDIT_LOG_OPTIONS = (ACCOUNT_AUDIT_LOG_OPTIONS + %i[campaign_id campaign_type]).freeze
+    private_constant :AUDIT_LOG_OPTIONS
+
     def initialize(app_key, options = {})
       options = options.dup
       options[:region] = Regions::US if options[:region].nil?
@@ -2087,6 +2099,99 @@ module Customerio
       deliver(workspaces_path, nil, :get)
     end
 
+    # Lists the audit log of the workspace the API key belongs to, newest
+    # first: changes to automations, segments, imports and the like. To
+    # collect logs from several workspaces, use a key from each one. Entries
+    # include the IP address of each change and the email address of each
+    # team member named. Results cover the audit log history your plan
+    # includes.
+    #
+    # options filters and pages the list; each key is optional:
+    #   :limit              - the number of entries to return, up to 100
+    #                         (default 20); ask for more and you get 100
+    #   :sort_order         - "desc" (the default) for the newest first, or
+    #                         "asc"; to poll for new entries, use "asc" and
+    #                         pass the `id` of the last entry you received as
+    #                         :cursor
+    #   :cursor             - an entry `id`: the entries after it with "asc",
+    #                         before it with "desc". Pass the `next_cursor`
+    #                         of the previous page to get the next one
+    #   :user_id            - only changes by this team member
+    #   :service_account_id - only changes by this service account
+    #   :ip_addr            - only changes from IP addresses that start with
+    #                         this value
+    #   :start_time         - only entries at or after this time, a String in
+    #                         RFC 3339 format like "2026-11-01T00:00:00Z"
+    #                         (Time#iso8601 gives one)
+    #   :end_time           - only entries at or before this time, in RFC 3339
+    #                         format
+    #   :object_type        - only one kind of object, by the name in each
+    #                         entry's `object_type`, like "Segment"
+    #   :object_id          - only one object; needs :object_type
+    #   :action             - only one kind of change: "created", "updated"
+    #                         or "deleted"; needs :object_type or :object_id
+    #   :attribute_name     - only entries where this field changed; needs
+    #                         :object_type or :object_id
+    #   :campaign_id        - only the actions in one automation; needs
+    #                         :object_type "CampaignAction"
+    #   :campaign_type      - "triggered_broadcast" for only API-triggered
+    #                         broadcasts, "exclude_triggered_broadcast" to
+    #                         leave them out; needs :object_type "Campaign"
+    #
+    # Other keys are not sent, nor are nil values. Returns the parsed
+    # response, `{ "data" => [...], "users" => [...], "pagination" => {...} }`,
+    # with `service_accounts` too when a service account is named. The
+    # pagination has `limit`, `sort_order` and `next_cursor`: pass
+    # `next_cursor` as :cursor to get the next page; it is 0 on the last page,
+    # which can still hold entries. On large workspaces, filter by
+    # :object_type and page with :cursor rather than raising :limit. The API
+    # answers 400, raised as InvalidResponse, for an invalid parameter, like
+    # a :start_time that isn't in RFC 3339 format.
+    def list_audit_logs(options = {})
+      deliver(with_query(audit_logs_path, options, AUDIT_LOG_OPTIONS), nil, :get)
+    end
+
+    # Gets one entry of the workspace's audit log by its numeric `id`.
+    # Returns the parsed response, `{ "data" => {...} }`, with `user` or
+    # `service_account` too when a team member or service account made the
+    # change. For an update, the entry includes the fields that changed, in
+    # `changed_from` and `changed_to`. The API answers 404, raised as
+    # InvalidResponse, for an id that isn't in the key's workspace.
+    def get_audit_log(audit_log_id)
+      validate_whole_number!(audit_log_id, "audit_log_id")
+
+      deliver(audit_logs_path(audit_log_id), nil, :get)
+    end
+
+    # Lists the account-wide audit log, newest first: sign-ins and failed
+    # sign-ins, team members, roles, API keys, and single sign-on (SSO)
+    # settings. Entries include the IP address of each change and the email
+    # address of each team member named. Results cover the audit log history
+    # your plan includes.
+    #
+    # This call needs an audit log key, which an account admin creates in the
+    # UI, and works only while the team member who created the key is an
+    # account admin. Other App API keys get a 403, raised as InvalidResponse.
+    #
+    # options takes the keys #list_audit_logs describes, without
+    # :campaign_id and :campaign_type; other keys are not sent, nor are nil
+    # values. Returns the parsed response in the shape #list_audit_logs
+    # returns, paged the same way.
+    def list_account_audit_logs(options = {})
+      deliver(with_query(account_audit_logs_path, options, ACCOUNT_AUDIT_LOG_OPTIONS), nil, :get)
+    end
+
+    # Gets one entry of the account-wide audit log by its numeric `id`, in
+    # the shape #get_audit_log returns. Like #list_account_audit_logs, it
+    # needs an audit log key; other App API keys get a 403, raised as
+    # InvalidResponse. The API answers 404 for an id with no account audit
+    # log entry.
+    def get_account_audit_log(audit_log_id)
+      validate_whole_number!(audit_log_id, "audit_log_id")
+
+      deliver(account_audit_logs_path(audit_log_id), nil, :get)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -2354,6 +2459,14 @@ module Customerio
 
     def workspaces_path
       "/v1/workspaces"
+    end
+
+    def audit_logs_path(*segments)
+      ["/v1/audit_logs", *segments].join("/")
+    end
+
+    def account_audit_logs_path(*segments)
+      ["/v1/account/audit_logs", *segments].join("/")
     end
   end
 end

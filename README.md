@@ -1406,6 +1406,35 @@ end
 
 `list_workspaces` returns `{ "workspaces" => [...] }`. Each workspace has its `id`, `name`, `messages_sent` (messages sent via any channel in the current billing period), `billable_messages_sent` (emails sent that count toward billing in the current billing period), `people`, `object_types` and `objects` (the current counts of people profiles, object types and object profiles in the workspace). Customer.io caches these counts, so they can be up to two hours old. It takes no parameters. With the one-key client, the same call is on `cio.api_client`.
 
+### Read audit logs
+
+The `APIClient` reads the audit log of the workspace your key belongs to, like changes to automations, segments and imports, and, with an audit log key, the account-wide audit log.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  options = { object_type: "Segment", action: "created", limit: 50 }
+  page = client.list_audit_logs(options)
+  loop do
+    page["data"].each { |entry| puts entry["id"], entry["object_id"], entry["action"] }
+    break if page["pagination"]["next_cursor"].zero?
+
+    page = client.list_audit_logs(options.merge(cursor: page["pagination"]["next_cursor"]))
+  end
+
+  entry = client.get_audit_log(1234)["data"]
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+`list_audit_logs(options = {})` returns a page, newest first: `{ "data" => [...], "users" => [...], "pagination" => { "limit" => ..., "sort_order" => ..., "next_cursor" => ... } }`, with `service_accounts` too when a service account is named. Pass `next_cursor` as `:cursor` to get the next page; it is `0` on the last page, which can still hold entries. Every `options` key is optional: `:limit` (up to 100, 20 by default), `:sort_order` (`"desc"` by default; `"asc"` with `:cursor` set to the last `id` you received polls for new entries), `:cursor`, `:user_id`, `:service_account_id`, `:ip_addr` (a prefix), `:start_time` and `:end_time` (RFC 3339 strings, like `"2026-11-01T00:00:00Z"`; `Time#iso8601` gives one), `:object_type` (like `"Segment"`), `:object_id` (needs `:object_type`), `:action` (`"created"`, `"updated"` or `"deleted"`) and `:attribute_name` (both need `:object_type` or `:object_id`), and `:campaign_id` (needs `object_type: "CampaignAction"`) and `:campaign_type` (`"triggered_broadcast"` or `"exclude_triggered_broadcast"`, needs `object_type: "Campaign"`). Other keys are not sent, nor are `nil` values. On large workspaces, filter by `:object_type` and page with `:cursor` rather than raising `:limit`. The API answers 400 (`Customerio::InvalidResponse`) for an invalid parameter, like a `:start_time` that isn't in RFC 3339 format. `get_audit_log(audit_log_id)` returns `{ "data" => {...} }`, one entry; for an update it includes the fields that changed in `changed_from` and `changed_to`. Results cover the audit log history your plan includes.
+
+`list_account_audit_logs(options = {})` and `get_account_audit_log(audit_log_id)` read the account-wide audit log: sign-ins and failed sign-ins, team members, roles, API keys, and single sign-on (SSO) settings. They take the same options, without `:campaign_id` and `:campaign_type`, and return the same shapes. They need an [audit log key](https://docs.customer.io/accounts/audit-logs/#get-audit-logs-through-the-api), which works only while the team member who created it is an account admin; other App API keys get a 403, raised as `Customerio::InvalidResponse`. An `audit_log_id` that isn't a whole number raises `ArgumentError` before anything is sent. With the one-key client, all four calls are on `cio.api_client`, like `cio.api_client.list_audit_logs`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:
