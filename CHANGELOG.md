@@ -1,5 +1,14 @@
 # Changelog
 
+## [6.11.0](https://github.com/customerio/customerio-ruby/compare/v6.10.0...v6.11.0) (2026-12-08)
+
+
+### Features
+
+* **esp:** add the email suppression calls ([#213](https://github.com/customerio/customerio-ruby/issues/213)) ([1879a0f](https://github.com/customerio/customerio-ruby/commit/1879a0f04f01050fd5fba4d3c7950d474f7a3907))
+* **info:** add the IP address list call ([#212](https://github.com/customerio/customerio-ruby/issues/212)) ([e238279](https://github.com/customerio/customerio-ruby/commit/e238279fa8c21bd688221893edefad5edbc2206d))
+* **subscription-center:** add subscription topic, channel and token calls ([#211](https://github.com/customerio/customerio-ruby/issues/211)) ([e6f0777](https://github.com/customerio/customerio-ruby/commit/e6f0777de4926f5fbb0fef5261a0b2e890347015))
+
 ## [6.10.0](https://github.com/customerio/customerio-ruby/compare/v6.9.0...v6.10.0) (2026-12-08)
 
 
