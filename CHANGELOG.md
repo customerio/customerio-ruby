@@ -1,5 +1,15 @@
 # Changelog
 
+## [6.12.0](https://github.com/customerio/customerio-ruby/compare/v6.11.0...v6.12.0) (2026-12-08)
+
+
+### Features
+
+* **audit-logs:** add the audit log list and lookup calls ([#219](https://github.com/customerio/customerio-ruby/issues/219)) ([7eddb47](https://github.com/customerio/customerio-ruby/commit/7eddb47a10234fe5b49673d4843df200a461e950))
+* **data-index:** add the attribute and event metadata calls ([#217](https://github.com/customerio/customerio-ruby/issues/217)) ([5e0b555](https://github.com/customerio/customerio-ruby/commit/5e0b555128beb1affbd4b7dccb2d82be8bf4b523))
+* **live-notifications:** add the live notification start, update, end and status calls ([#220](https://github.com/customerio/customerio-ruby/issues/220)) ([73a279a](https://github.com/customerio/customerio-ruby/commit/73a279a0b085ef92e7c4ec8c459eab6150396541))
+* **workspaces:** add the workspace list call ([#218](https://github.com/customerio/customerio-ruby/issues/218)) ([6a86828](https://github.com/customerio/customerio-ruby/commit/6a8682828e759d20c8743f49e78e122c27d19cf4))
+
 ## [6.11.0](https://github.com/customerio/customerio-ruby/compare/v6.10.0...v6.11.0) (2026-12-08)
 
 
