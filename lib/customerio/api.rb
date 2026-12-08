@@ -1817,6 +1817,45 @@ module Customerio
       deliver(assets_path("folders", folder_id), nil, :delete)
     end
 
+    # Lists the sender identities in the workspace: who your messages are
+    # "from". Each sender has its numeric `id`, `name`, `email`, `phone`,
+    # `address`, `template_type` ("email" or "phone"), `auto_generated` and
+    # `hidden`.
+    #
+    # options pages, sorts and filters the list; each key is optional:
+    #   :start  - the `next` cursor from the previous page
+    #   :limit  - the most senders to return, up to 100
+    #   :sort   - "asc" for chronological order, "desc" for the newest first
+    #   :hidden - true or false to filter on the `hidden` flag; left out,
+    #             hidden and visible senders are both listed
+    #
+    # Other keys are not sent, nor are nil values. Returns the parsed
+    # response, `{ "sender_identities" => [...], "next" => "..." }`. Stop
+    # when `next` is empty or `sender_identities` is empty: a `:start` of ""
+    # returns the first page again, so following `next` loops forever.
+    def list_sender_identities(options = {})
+      deliver(with_query(sender_identities_path, options, %i[start limit sort hidden]), nil, :get)
+    end
+
+    # Gets a sender identity by its numeric id. Returns the parsed response,
+    # `{ "sender_identity" => {...} }`. The API answers 404 for a sender that
+    # doesn't exist.
+    def get_sender_identity(sender_id)
+      validate_whole_number!(sender_id, "sender_id")
+
+      deliver(sender_identities_path(sender_id), nil, :get)
+    end
+
+    # Lists the automations and one-time sends that use a sender identity, by
+    # its numeric id. Returns the parsed response,
+    # `{ "campaigns" => [...], "sent_newsletters" => [...], "draft_newsletters" => [...] }`,
+    # each an Array of numeric ids.
+    def get_sender_identity_used_by(sender_id)
+      validate_whole_number!(sender_id, "sender_id")
+
+      deliver(sender_identities_path(sender_id, "used_by"), nil, :get)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -2035,6 +2074,10 @@ module Customerio
 
     def assets_path(*segments)
       ["/v1/assets", *segments].join("/")
+    end
+
+    def sender_identities_path(*segments)
+      ["/v1/sender_identities", *segments].join("/")
     end
   end
 end
