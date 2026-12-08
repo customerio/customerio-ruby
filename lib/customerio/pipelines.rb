@@ -37,6 +37,9 @@ module Customerio
     KEY_REGIONS = { "us" => Regions::US, "eu" => Regions::EU }.freeze
     private_constant :KEY_REGIONS
 
+    BATCH_TYPES = %w[identify track page screen group alias].freeze
+    private_constant :BATCH_TYPES
+
     attr_reader :region
 
     # `write_key` is a `pk_` / `sk_` key, or a legacy Data Pipelines source
@@ -73,17 +76,17 @@ module Customerio
     # `anonymousId`.
     def identify(payload)
       payload = normalize(payload)
-      require_identity!(payload)
+      check_call!("identify", payload)
 
       deliver("/v1/identify", envelope(payload))
     end
 
-    # Records an `event` for a person, with optional `properties`. Needs
-    # `userId` or `anonymousId`, and `event`.
+    # Records an `event` for a person, or for the group `groupId`, with
+    # optional `properties`. Needs `userId`, `anonymousId` or `groupId`, and
+    # `event`.
     def track(payload)
       payload = normalize(payload)
-      require_identity!(payload)
-      require_field!(payload, :event)
+      check_call!("track", payload)
 
       deliver("/v1/track", envelope(payload))
     end
@@ -92,7 +95,7 @@ module Customerio
     # Needs `userId` or `anonymousId`.
     def page(payload)
       payload = normalize(payload)
-      require_identity!(payload)
+      check_call!("page", payload)
 
       deliver("/v1/page", envelope(payload))
     end
@@ -101,27 +104,26 @@ module Customerio
     # `properties`. Needs `userId` or `anonymousId`.
     def screen(payload)
       payload = normalize(payload)
-      require_identity!(payload)
+      check_call!("screen", payload)
 
       deliver("/v1/screen", envelope(payload))
     end
 
-    # Associates a person with the group `groupId` (an account or object),
-    # with optional group `traits`. Needs `userId` or `anonymousId`, and
-    # `groupId`.
+    # Sends the group `groupId` (an account or object) with optional group
+    # `traits`, and associates the person `userId` or `anonymousId` with it
+    # when one is given. Needs `groupId`.
     def group(payload)
       payload = normalize(payload)
-      require_identity!(payload)
-      require_field!(payload, :groupId)
+      check_call!("group", payload)
 
       deliver("/v1/group", envelope(payload))
     end
 
-    # Merges the identity `previousId` into `userId`. Needs both.
+    # Merges the identity `previousId` into `userId` or `anonymousId`. Needs
+    # `userId` or `anonymousId`, and `previousId`.
     def alias(payload)
       payload = normalize(payload)
-      require_field!(payload, :userId)
-      require_field!(payload, :previousId)
+      check_call!("alias", payload)
 
       deliver("/v1/alias", envelope(payload))
     end
@@ -130,13 +132,17 @@ module Customerio
     # payloads, each with a `type` of "identify", "track", "page", "screen",
     # "group" or "alias". Each item gets its own `messageId`, `timestamp` and
     # `context.library` when it has none.
+    #
+    # Every item is checked like its single call before anything is sent: an
+    # item with no `type`, another `type`, or a missing field raises
+    # ArgumentError naming its index, like "items[2]: groupId is required".
     def batch(items)
       raise ArgumentError, "items must be a non-empty Array" unless items.is_a?(Array) && !items.empty?
 
-      batch = items.map do |item|
-        item = normalize(item)
-        envelope(item).merge(type: item[:type])
-      end
+      items = items.map { |item| normalize(item) }
+      items.each_with_index { |item, index| check_batch_item!(item, index) }
+
+      batch = items.map { |item| envelope(item).merge(type: item[:type]) }
       deliver("/v1/batch", { batch: batch })
     end
 
@@ -223,10 +229,42 @@ module Customerio
       hash_with_symbol_keys(payload, "payload")
     end
 
-    def require_identity!(payload)
-      return unless empty?(payload[:userId]) && empty?(payload[:anonymousId])
+    # The fields each call needs, which are the ones the API refuses a call
+    # without in strict mode (and drops it without otherwise).
+    def check_call!(type, payload)
+      case type
+      when "track"
+        require_identity!(payload, :groupId)
+        require_field!(payload, :event)
+      when "group"
+        require_field!(payload, :groupId)
+      when "alias"
+        require_identity!(payload)
+        require_field!(payload, :previousId)
+      else
+        require_identity!(payload)
+      end
+    end
 
-      raise ArgumentError, "userId or anonymousId is required"
+    def check_batch_item!(item, index)
+      type = item[:type]
+      raise ArgumentError, "type is required" if empty?(type)
+      unless BATCH_TYPES.include?(type.to_s)
+        raise ArgumentError, "type must be one of #{BATCH_TYPES[0..-2].join(', ')} or #{BATCH_TYPES[-1]}"
+      end
+
+      check_call!(type.to_s, item)
+    rescue ArgumentError => e
+      raise ArgumentError, "items[#{index}]: #{e.message}"
+    end
+
+    # Needs one of userId, anonymousId and any `also` fields, like
+    # "userId, anonymousId or groupId is required".
+    def require_identity!(payload, *also)
+      fields = [:userId, :anonymousId, *also]
+      return unless fields.all? { |field| empty?(payload[field]) }
+
+      raise ArgumentError, "#{fields[0..-2].join(', ')} or #{fields[-1]} is required"
     end
 
     def require_field!(payload, field)

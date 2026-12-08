@@ -221,9 +221,19 @@ describe Customerio::PipelinesClient do
   end
 
   describe "#track" do
-    it "needs userId or anonymousId, and event" do
-      expect { client.track(event: "e") }.to raise_error(ArgumentError, "userId or anonymousId is required")
+    it "needs userId, anonymousId or groupId, and event" do
+      expect { client.track(event: "e") }.to raise_error(ArgumentError, "userId, anonymousId or groupId is required")
+      expect { client.track(groupId: " ", event: "e") }.to raise_error(ArgumentError, "userId, anonymousId or groupId is required")
       expect { client.track(userId: "1") }.to raise_error(ArgumentError, "event is required")
+      expect { client.track(groupId: "acme") }.to raise_error(ArgumentError, "event is required")
+    end
+
+    it "accepts a groupId in place of a person id" do
+      _, sent = stub_pipelines("/v1/track")
+      client.track(groupId: "acme", event: "Plan Changed")
+      expect(sent).to include("groupId" => "acme", "event" => "Plan Changed")
+      expect(sent).not_to have_key("userId")
+      expect(sent).not_to have_key("anonymousId")
     end
 
     it "posts to /v1/track" do
@@ -258,9 +268,17 @@ describe Customerio::PipelinesClient do
   end
 
   describe "#group" do
-    it "needs userId or anonymousId, and groupId" do
-      expect { client.group(groupId: "acme") }.to raise_error(ArgumentError, "userId or anonymousId is required")
+    it "needs groupId" do
       expect { client.group(userId: "1") }.to raise_error(ArgumentError, "groupId is required")
+      expect { client.group(groupId: " ", traits: {}) }.to raise_error(ArgumentError, "groupId is required")
+    end
+
+    it "accepts a groupId alone" do
+      _, sent = stub_pipelines("/v1/group")
+      client.group(groupId: "acme", traits: { plan: "enterprise" })
+      expect(sent).to include("groupId" => "acme", "traits" => { "plan" => "enterprise" })
+      expect(sent).not_to have_key("userId")
+      expect(sent).not_to have_key("anonymousId")
     end
 
     it "posts to /v1/group" do
@@ -271,10 +289,17 @@ describe Customerio::PipelinesClient do
   end
 
   describe "#alias" do
-    it "needs userId and previousId" do
-      expect { client.alias(previousId: "anon-1") }.to raise_error(ArgumentError, "userId is required")
-      expect { client.alias(anonymousId: "a", previousId: "anon-1") }.to raise_error(ArgumentError, "userId is required")
+    it "needs userId or anonymousId, and previousId" do
+      expect { client.alias(previousId: "anon-1") }.to raise_error(ArgumentError, "userId or anonymousId is required")
       expect { client.alias(userId: "1") }.to raise_error(ArgumentError, "previousId is required")
+      expect { client.alias(anonymousId: "a") }.to raise_error(ArgumentError, "previousId is required")
+    end
+
+    it "accepts an anonymousId in place of userId" do
+      _, sent = stub_pipelines("/v1/alias")
+      client.alias(anonymousId: "anon-2", previousId: "anon-1")
+      expect(sent).to include("anonymousId" => "anon-2", "previousId" => "anon-1")
+      expect(sent).not_to have_key("userId")
     end
 
     it "posts to /v1/alias" do
@@ -305,6 +330,38 @@ describe Customerio::PipelinesClient do
       expect(first["context"]["library"]["name"]).to eq("customerio-ruby")
       expect(second).to include("type" => "track", "event" => "Subscribed", "messageId" => "m-2")
       expect(second["timestamp"]).not_to be_nil
+    end
+
+    it "accepts the identity shapes each single call accepts" do
+      _, sent = stub_pipelines("/v1/batch")
+      client.batch([
+        { type: "alias", anonymousId: "anon-2", previousId: "anon-1" },
+        { type: "group", groupId: "acme" },
+        { type: :track, groupId: "acme", event: "Plan Changed" }
+      ])
+
+      expect(sent["batch"].map { |item| item["type"] }).to eq(%w[alias group track])
+    end
+
+    {
+      "with no type" => [{ userId: "1", event: "e" }, "type is required"],
+      "with another type" => [{ type: "Track", userId: "1", event: "e" }, "type must be one of identify, track, page, screen, group or alias"],
+      "identify with no person id" => [{ type: "identify", traits: {} }, "userId or anonymousId is required"],
+      "track with no person or group id" => [{ type: "track", event: "e" }, "userId, anonymousId or groupId is required"],
+      "track with no event" => [{ type: "track", groupId: "acme" }, "event is required"],
+      "page with only a groupId" => [{ type: "page", groupId: "acme" }, "userId or anonymousId is required"],
+      "screen with no person id" => [{ "type" => "screen", "name" => "Settings" }, "userId or anonymousId is required"],
+      "group with no groupId" => [{ type: "group", userId: "1" }, "groupId is required"],
+      "alias with no previousId" => [{ type: "alias", anonymousId: "anon-2" }, "previousId is required"],
+      "alias with no person id" => [{ type: "alias", previousId: "anon-1" }, "userId or anonymousId is required"]
+    }.each do |shape, (item, message)|
+      it "refuses an item #{shape}, naming its index, before sending" do
+        stub, = stub_pipelines("/v1/batch")
+        items = [{ type: "identify", userId: "1" }, { type: "track", userId: "1", event: "e" }, item]
+
+        expect { client.batch(items) }.to raise_error(ArgumentError, "items[2]: #{message}")
+        expect(stub).not_to have_been_requested
+      end
     end
 
     it "sends EU traffic to the EU host" do
