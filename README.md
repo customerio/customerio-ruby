@@ -1252,9 +1252,9 @@ With the one-key client, these calls are on `cio.api_client`, like `cio.api_clie
 
 Sender identities are who your messages are "from": an email address, or a phone number for SMS. You can read them using the `APIClient`. A `sender_id` is a sender's numeric `id`.
 
-* `list_sender_identities(options = {})`: the senders in the workspace, as `{ "sender_identities" => [...], "next" => "..." }`. Every `options` key is optional: `:start` (the `next` cursor from the previous page), `:limit` (up to 100), `:sort` (`"asc"` or `"desc"`) and `:hidden` (`true` or `false` to filter on the `hidden` flag; left out, both are listed). Stop paging when `next` or `sender_identities` is empty.
+* `list_sender_identities(options = {})`: the senders in the workspace, as `{ "sender_identities" => [...], "next" => "..." }`. Every `options` key is optional: `:start` (the `next` cursor from the previous page), `:limit` (up to 100), `:sort` (`"asc"` or `"desc"`) and `:hidden` (`true` lists only hidden senders, `false` only visible ones; left out, both are listed). Stop paging when `next` or `sender_identities` is empty.
 * `get_sender_identity(sender_id)`: one sender, as `{ "sender_identity" => {...} }`, with its `name`, `email`, `phone`, `address`, `template_type`, `auto_generated` and `hidden`.
-* `get_sender_identity_used_by(sender_id)`: the automations and one-time sends that use a sender, as `{ "campaigns" => [...], "sent_newsletters" => [...], "draft_newsletters" => [...] }`, each an Array of numeric ids.
+* `get_sender_identity_used_by(sender_id)`: the messages that use a sender as their from or reply-to address, as `{ "campaigns" => [...], "sent_newsletters" => [...], "draft_newsletters" => [...] }`. `campaigns` holds one id per campaign (automation) message, not campaign ids; `sent_newsletters` and `draft_newsletters` hold the content ids (a newsletter's `content_ids`) of the variants of sent one-time sends and of drafts. A list is `nil` when nothing of that kind uses the sender. The API answers 404 (`Customerio::InvalidResponse`) both for a sender that doesn't exist and for one that no campaign or one-time send message uses.
 
 Other `options` keys are not sent.
 
@@ -1269,7 +1269,7 @@ begin
 
   sender_id = page["sender_identities"].first["id"]
   puts client.get_sender_identity(sender_id)["sender_identity"]["name"]
-  puts client.get_sender_identity_used_by(sender_id)["campaigns"].length
+  puts Array(client.get_sender_identity_used_by(sender_id)["campaigns"]).length
 rescue Customerio::InvalidResponse => e
   puts e.code, e.message
 end

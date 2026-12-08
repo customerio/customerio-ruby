@@ -1826,8 +1826,8 @@ module Customerio
     #   :start  - the `next` cursor from the previous page
     #   :limit  - the most senders to return, up to 100
     #   :sort   - "asc" for chronological order, "desc" for the newest first
-    #   :hidden - true or false to filter on the `hidden` flag; left out,
-    #             hidden and visible senders are both listed
+    #   :hidden - true lists only hidden senders, false only visible ones;
+    #             left out, hidden and visible senders are both listed
     #
     # Other keys are not sent, nor are nil values. Returns the parsed
     # response, `{ "sender_identities" => [...], "next" => "..." }`. Stop
@@ -1846,10 +1846,23 @@ module Customerio
       deliver(sender_identities_path(sender_id), nil, :get)
     end
 
-    # Lists the automations and one-time sends that use a sender identity, by
-    # its numeric id. Returns the parsed response,
+    # Lists the messages that use a sender identity, by its numeric id: a
+    # message uses a sender when the sender is its from or reply-to address.
+    # Returns the parsed response,
     # `{ "campaigns" => [...], "sent_newsletters" => [...], "draft_newsletters" => [...] }`,
-    # each an Array of numeric ids.
+    # each an Array of numeric message ids:
+    #   campaigns         - one id per campaign (automation) message that uses
+    #                       the sender; these identify messages, they are not
+    #                       campaign ids
+    #   sent_newsletters  - the content ids (a newsletter's `content_ids`, as
+    #                       #get_newsletter_contents lists them) of the variants
+    #                       of sent one-time sends that used the sender
+    #   draft_newsletters - the content ids of the variants of one-time send
+    #                       drafts that use it
+    #
+    # A list is nil when nothing of that kind uses the sender. The API
+    # answers 404, raised as InvalidResponse, both for a sender that doesn't
+    # exist and for one that no campaign or one-time send message uses.
     def get_sender_identity_used_by(sender_id)
       validate_whole_number!(sender_id, "sender_id")
 
