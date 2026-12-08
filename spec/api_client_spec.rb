@@ -7059,6 +7059,73 @@ describe Customerio::APIClient do
         ).to have_been_made
       end
 
+      it "doesn't switch the caller's IO to binary mode" do
+        stub_request(:post, api_uri('/v1/assets/files'))
+          .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
+
+        file = Tempfile.new(["asset", ".png"])
+        file.binmode
+        file.write(png)
+        file.close
+
+        File.open(file.path, "r:ISO-8859-1:UTF-8") do |io|
+          client.create_asset(data: io, filename: "logo.png")
+
+          expect(io.binmode?).to eq(false)
+          expect(io.external_encoding).to eq(Encoding::ISO_8859_1)
+          expect(io.internal_encoding).to eq(Encoding::UTF_8)
+        end
+      ensure
+        file&.unlink
+      end
+
+      it "leaves a StringIO's string as it was" do
+        stub_request(:post, api_uri('/v1/assets/files'))
+          .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
+
+        buffer = +"caf\u00e9"
+        io = StringIO.new(buffer)
+        client.create_asset(data: io, filename: "notes.pdf")
+
+        expect(buffer.encoding).to eq(Encoding::UTF_8)
+        expect(buffer + "\u00e9").to eq("caf\u00e9\u00e9")
+        expect(
+          a_request(:post, api_uri('/v1/assets/files')).with { |request|
+            multipart_parts(request)["file"][:value] == "caf\u00e9".b
+          }
+        ).to have_been_made
+      end
+
+      it "uploads from a StringIO whose string was frozen after it was made" do
+        stub_request(:post, api_uri('/v1/assets/files'))
+          .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
+
+        buffer = +"%PDF-1.4"
+        io = StringIO.new(buffer)
+        buffer.freeze
+        client.create_asset(data: io, filename: "notes.pdf")
+
+        expect(
+          a_request(:post, api_uri('/v1/assets/files')).with { |request|
+            multipart_parts(request)["file"][:value] == "%PDF-1.4"
+          }
+        ).to have_been_made
+      end
+
+      it "reads an IO larger than one read" do
+        stub_request(:post, api_uri('/v1/assets/files'))
+          .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
+
+        bytes = Random.new(42).bytes(200 * 1024)
+        client.create_asset(data: StringIO.new(bytes), filename: "big.png")
+
+        expect(
+          a_request(:post, api_uri('/v1/assets/files')).with { |request|
+            multipart_parts(request)["file"][:value] == bytes
+          }
+        ).to have_been_made
+      end
+
       it "escapes quotes and line breaks in the filename" do
         stub_request(:post, api_uri('/v1/assets/files'))
           .to_return(status: 200, body: { asset: asset }.to_json, headers: {})
