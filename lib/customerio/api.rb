@@ -2020,6 +2020,52 @@ module Customerio
       deliver(esp_path("suppression", escape(suppression_type), escape(email)), nil, :delete)
     end
 
+    # Adds attributes to the workspace's data index, or updates the ones it
+    # has, with a description of what each means; descriptions help
+    # Customer.io's AI tools understand your data. This describes attributes
+    # and doesn't set them on people: use the Track or Pipelines API for that.
+    #
+    # attributes is a non-empty Array of up to 100 Hashes, sent as given, like
+    # `[{ name: "plan", description: "The person's plan." }]`:
+    #   :name          - the attribute's name; required
+    #   :description   - what the attribute means, up to 255 characters
+    #   :privacy_level - 0 if the attribute is not sensitive, 1 if it is. Only
+    #                    accounts with sensitive attributes, a Premium plan
+    #                    feature, can set it; for other accounts the API
+    #                    refuses it
+    #
+    # A name the data index doesn't have yet is added, and shows in the Data
+    # Index once a person has the attribute. The API answers 422, raised as
+    # InvalidResponse, for more than 100 attributes, an attribute without a
+    # name, a description over 255 characters or a refused privacy_level.
+    # Returns nil, because the API answers 204 No Content.
+    def batch_update_attributes(attributes)
+      validate_hash_array!(attributes, "attributes")
+
+      deliver(data_index_path("attributes"), { attributes: attributes })
+    end
+
+    # Adds events to the workspace's data index, or updates the ones it has,
+    # with a description of what each means, like #batch_update_attributes.
+    # This describes events and doesn't send them: use the Track or Pipelines
+    # API for that.
+    #
+    # events is a non-empty Array of up to 100 Hashes, sent as given, like
+    # `[{ name: "purchase_completed", description: "A paid order." }]`:
+    #   :name        - the event's name; required
+    #   :description - what the event means, up to 255 characters
+    #
+    # A name the data index doesn't have yet is added, and shows in the Data
+    # Index once a person performs the event. The API answers 422, raised as
+    # InvalidResponse, for more than 100 events, an event without a name or a
+    # description over 255 characters. Returns nil, because the API answers
+    # 204 No Content.
+    def batch_update_events(events)
+      validate_hash_array!(events, "events")
+
+      deliver(data_index_path("events"), { events: events })
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -2110,6 +2156,11 @@ module Customerio
     def validate_non_empty_string!(value, name)
       valid = value.is_a?(String) && !value.strip.empty?
       raise ArgumentError, "#{name} must be a non-empty string" unless valid
+    end
+
+    def validate_hash_array!(value, name)
+      valid = value.is_a?(Array) && !value.empty? && value.all?(Hash)
+      raise ArgumentError, "#{name} must be a non-empty array of hashes" unless valid
     end
 
     # Reads an IO's remaining bytes for #create_asset. IO#read with a length
@@ -2274,6 +2325,10 @@ module Customerio
 
     def esp_path(*segments)
       ["/v1/esp", *segments].join("/")
+    end
+
+    def data_index_path(kind)
+      "/v1/data_index/#{kind}"
     end
   end
 end

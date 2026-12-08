@@ -8105,4 +8105,115 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "data index" do
+    describe "#batch_update_attributes" do
+      let(:attributes) { [{ name: "plan", description: "The person's plan." }, { name: "vip", privacy_level: 0 }] }
+
+      it "sends a POST request with the attributes and returns nil on 204" do
+        stub = stub_request(:post, api_uri('/v1/data_index/attributes'))
+          .with(headers: request_headers, body: json(attributes: attributes))
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.batch_update_attributes(attributes)).to be_nil
+        expect(stub).to have_been_requested
+      end
+
+      it "sends each attribute as given, string keys and other keys included" do
+        input = [{ "name" => "plan" }, { name: "team", description: "The person's team.", object_type_id: 1 }]
+        stub = stub_request(:post, api_uri('/v1/data_index/attributes'))
+          .with(body: json(attributes: input))
+          .to_return(status: 204, body: "", headers: {})
+
+        client.batch_update_attributes(input)
+
+        expect(
+          a_request(:post, api_uri('/v1/data_index/attributes')).with { |request| request.uri.query.nil? }
+        ).to have_been_made
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error without a request unless attributes is a non-empty array of hashes" do
+        [nil, [], {}, { name: "plan" }, "plan", ["plan"], [{ name: "plan" }, nil]].each do |bad|
+          expect {
+            client.batch_update_attributes(bad)
+          }.to raise_error(ArgumentError, "attributes must be a non-empty array of hashes")
+        end
+
+        expect(a_request(:any, /data_index/)).not_to have_been_made
+      end
+
+      it "raises the error for an attribute without a name (422)" do
+        body = { errors: [{ detail: "Attribute name is required", source: { pointer: "/data/attributes/attributes[0].name" }, status: "422" }] }
+        stub_request(:post, api_uri('/v1/data_index/attributes'))
+          .to_return(status: 422, body: body.to_json, headers: {})
+
+        expect { client.batch_update_attributes([{ description: "No name." }]) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("422")
+            expect(error.message).to eq(body.to_json)
+          }
+        )
+      end
+    end
+
+    describe "#batch_update_events" do
+      let(:events) { [{ name: "purchase_completed", description: "A paid order." }, { name: "signed_up" }] }
+
+      it "sends a POST request with the events and returns nil on 204" do
+        stub = stub_request(:post, api_uri('/v1/data_index/events'))
+          .with(headers: request_headers, body: json(events: events))
+          .to_return(status: 204, body: "", headers: {})
+
+        expect(client.batch_update_events(events)).to be_nil
+        expect(stub).to have_been_requested
+      end
+
+      it "sends each event as given, string keys included" do
+        input = [{ "name" => "purchase_completed", "description" => "A paid order." }]
+        stub = stub_request(:post, api_uri('/v1/data_index/events'))
+          .with(body: json(events: input))
+          .to_return(status: 204, body: "", headers: {})
+
+        client.batch_update_events(input)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error without a request unless events is a non-empty array of hashes" do
+        [nil, [], {}, { name: "signed_up" }, "signed_up", [:signed_up], [{ name: "signed_up" }, []]].each do |bad|
+          expect {
+            client.batch_update_events(bad)
+          }.to raise_error(ArgumentError, "events must be a non-empty array of hashes")
+        end
+
+        expect(a_request(:any, /data_index/)).not_to have_been_made
+      end
+
+      it "raises the error for more than 100 events (422)" do
+        body = { errors: [{ detail: "Can not update more than 100 events at once", status: "422" }] }
+        stub_request(:post, api_uri('/v1/data_index/events'))
+          .to_return(status: 422, body: body.to_json, headers: {})
+
+        expect { client.batch_update_events(Array.new(101) { { name: "signed_up" } }) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("422")
+            expect(error.message).to eq(body.to_json)
+          }
+        )
+      end
+
+      it "handles failures (5xx)" do
+        stub_request(:post, api_uri('/v1/data_index/events'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.batch_update_events(events) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+  end
 end
