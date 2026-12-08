@@ -7587,4 +7587,150 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "subscription center" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    describe "#list_subscription_topics" do
+      it "sends a GET request to the subscription topics path" do
+        body = {
+          topics: [
+            { id: 4, identifier: "topic_4", name: "Product Updates", description: "Releases", subscribed_by_default: false },
+          ],
+        }
+
+        stub = stub_request(:get, api_uri('/v1/subscription_topics'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_subscription_topics).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/subscription_topics'))
+          .to_return(status: 200, body: { topics: [] }.to_json, headers: {})
+
+        expect(client.list_subscription_topics).to eq("topics" => [])
+
+        expect(
+          a_request(:get, api_uri('/v1/subscription_topics')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "handles failures (5xx)" do
+        stub_request(:get, api_uri('/v1/subscription_topics'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_subscription_topics }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#list_subscription_channels" do
+      it "sends a GET request to the subscription channels path" do
+        body = {
+          channels: [
+            { id: 1, type: "email", name: "Email", description: "Email messages", subscribed_by_default: true },
+          ],
+        }
+
+        stub = stub_request(:get, api_uri('/v1/subscription_channels'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_subscription_channels).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/subscription_channels'))
+          .to_return(status: 200, body: { channels: [] }.to_json, headers: {})
+
+        expect(client.list_subscription_channels).to eq("channels" => [])
+
+        expect(
+          a_request(:get, api_uri('/v1/subscription_channels')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "handles failures (5xx)" do
+        stub_request(:get, api_uri('/v1/subscription_channels'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_subscription_channels }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+
+    describe "#get_subscription_center_token" do
+      let(:token_body) { { token: "signed-token", url: "https://track.customer.io/u/i/signed-token" } }
+
+      it "sends a GET request to the person's token path" do
+        stub = stub_request(:get, api_uri('/v1/subscription_center/5/token'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: token_body.to_json, headers: {})
+
+        expect(client.get_subscription_center_token("5")).to eq(JSON.parse(token_body.to_json))
+        expect(client.get_subscription_center_token(5)).to eq(JSON.parse(token_body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body and no Content-Type" do
+        stub_request(:get, api_uri('/v1/subscription_center/5/token'))
+          .to_return(status: 200, body: token_body.to_json, headers: {})
+
+        client.get_subscription_center_token("5")
+
+        expect(
+          a_request(:get, api_uri('/v1/subscription_center/5/token')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "escapes the customer id" do
+        stub = stub_request(:get, api_uri('/v1/subscription_center/a%2F..%3Fb%20c%23d/token'))
+          .to_return(status: 200, body: token_body.to_json, headers: {})
+
+        client.get_subscription_center_token("a/..?b c#d")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the customer id is empty" do
+        [nil, "", "  ", 1.5, :id, ["5"]].each do |customer_id|
+          expect {
+            client.get_subscription_center_token(customer_id)
+          }.to raise_error(ArgumentError, "customer_id must be a non-empty string or an integer")
+        end
+      end
+
+      it "raises the error detail for an id that matches nobody (400)" do
+        stub_request(:get, api_uri('/v1/subscription_center/unknown/token'))
+          .to_return(status: 400, body: { errors: [{ detail: "bad request", status: "400" }] }.to_json, headers: {})
+
+        expect { client.get_subscription_center_token("unknown") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("bad request")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+  end
 end

@@ -1277,6 +1277,34 @@ end
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_sender_identities`.
 
+### Read the subscription center
+
+You can read your subscription center's topics and channels, and get a link to a person's standalone subscription center page, using the `APIClient`.
+
+* `list_subscription_topics`: the topics people can opt in to or out of, as `{ "topics" => [...] }`, each with `id`, `identifier` (`topic_<id>`), `name`, `description` and `subscribed_by_default`.
+* `list_subscription_channels`: the delivery channels people can subscribe to or unsubscribe from, as `{ "channels" => [...] }`, each with `id`, `type` (such as `email`, `twilio` for SMS, `push` or `web_push`), `name`, `description` and `subscribed_by_default`.
+* `get_subscription_center_token(customer_id)`: a signed link to the person's subscription center page, as `{ "token" => "...", "url" => "..." }`, valid for 24 hours; `url` is the link, ready to use.
+
+Both lists are empty when the workspace has no topics or no channel options. `get_subscription_center_token` takes the person's id or their `cio_id` without a `cio_` prefix. The API doesn't look people up by email address or by a `cio_`-prefixed `cio_id`; those, and an id that matches nobody, answer 400 (`Customerio::InvalidResponse`). A missing `customer_id` raises `ArgumentError` before anything is sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  client.list_subscription_topics["topics"].each { |topic| puts topic["identifier"], topic["name"] }
+  client.list_subscription_channels["channels"].each { |channel| puts channel["type"], channel["name"] }
+
+  # A link to person 5's subscription center, valid for 24 hours.
+  puts client.get_subscription_center_token("5")["url"]
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.list_subscription_topics`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:
