@@ -1,5 +1,19 @@
 # Changelog
 
+## [6.10.0](https://github.com/customerio/customerio-ruby/compare/v6.9.0...v6.10.0) (2026-12-08)
+
+
+### Features
+
+* **assets:** add asset file and folder calls ([#205](https://github.com/customerio/customerio-ruby/issues/205)) ([fe154b4](https://github.com/customerio/customerio-ruby/commit/fe154b492ebf90eac0484d98e62b291f2333961b))
+* **sender-identities:** add sender identity calls ([#207](https://github.com/customerio/customerio-ruby/issues/207)) ([4cb9831](https://github.com/customerio/customerio-ruby/commit/4cb9831724151cb5d3f0fc53a5149ce4297c20c9))
+
+
+### Bug Fixes
+
+* **api:** read asset upload IO as raw bytes, without binmode ([#210](https://github.com/customerio/customerio-ruby/issues/210)) ([189f9fa](https://github.com/customerio/customerio-ruby/commit/189f9fa3214493ca5596b3e3f5328f202178e3ef))
+* **pipelines:** accept the identity shapes the API takes and check batch items ([#208](https://github.com/customerio/customerio-ruby/issues/208)) ([110a613](https://github.com/customerio/customerio-ruby/commit/110a613f7fbd50202f385dabc099e6244ebc0a94))
+
 ## [6.9.0](https://github.com/customerio/customerio-ruby/compare/v6.8.0...v6.9.0) (2026-12-07)
 
 
