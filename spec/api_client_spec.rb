@@ -8467,4 +8467,260 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "live notifications" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:instance_id) { "01JDQ7Z3V5K8M2N4P6R8S0T2W4" }
+    let(:instance_body) { { instance_id: instance_id } }
+
+    describe "#start_live_notification" do
+      let(:request) do
+        {
+          identifiers: { id: "user_123" },
+          notification_type: "io.customer.livenotifications.segments",
+          attributes: { header: "Order 1001" },
+          content_state: { status: "Packed", segmentsTotal: 4, segmentsComplete: 1 },
+          platform: "ios",
+          push_payload: { alert: { title: "Order 1001", body: "Your order is packed" } },
+          deep_link: "myapp://orders/1001",
+          expiration: 1_700_000_000,
+        }
+      end
+
+      it "sends a POST request with the request as given and returns the parsed response" do
+        stub = stub_request(:post, api_uri('/v1/live_notifications/start'))
+          .with(headers: request_headers, body: json(request))
+          .to_return(status: 200, body: instance_body.to_json, headers: {})
+
+        expect(client.start_live_notification(request)).to eq("instance_id" => instance_id)
+        expect(stub).to have_been_requested
+      end
+
+      it "sends a request with string keys and each identifier as given" do
+        [{ "email" => "person@example.com" }, { "phone" => "+15555550100" }, { "internal" => "a1b2c3d4e5f6" }].each do |identifiers|
+          input = {
+            "identifiers" => identifiers, "notification_type" => "io.customer.livenotifications.segments",
+            "attributes" => { "header" => "Order 1001" }, "content_state" => { "status" => "Packed" },
+          }
+          stub = stub_request(:post, api_uri('/v1/live_notifications/start'))
+            .with(body: json(input))
+            .to_return(status: 200, body: instance_body.to_json, headers: {})
+
+          client.start_live_notification(input)
+
+          expect(stub).to have_been_requested
+        end
+      end
+
+      it "raises an error without a request when the request, identifiers or notification type is missing" do
+        [nil, "request", [request]].each do |bad|
+          expect {
+            client.start_live_notification(bad)
+          }.to raise_error(ArgumentError, "request must be a hash")
+        end
+
+        [request.except(:identifiers), request.merge(identifiers: nil), request.merge(identifiers: "user_123")].each do |bad|
+          expect {
+            client.start_live_notification(bad)
+          }.to raise_error(ArgumentError, "identifiers must be a hash")
+        end
+
+        [request.except(:notification_type), *[nil, "", "  ", 1].map { |type| request.merge(notification_type: type) }].each do |bad|
+          expect {
+            client.start_live_notification(bad)
+          }.to raise_error(ArgumentError, "notification_type must be a non-empty string")
+        end
+
+        expect(a_request(:any, /live_notifications/)).not_to have_been_made
+      end
+
+      it "leaves the other fields to the API" do
+        input = { identifiers: {}, notification_type: "io.customer.livenotifications.segments" }
+        stub = stub_request(:post, api_uri('/v1/live_notifications/start'))
+          .with(body: json(input))
+          .to_return(status: 200, body: instance_body.to_json, headers: {})
+
+        client.start_live_notification(input)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises the error for a malformed request (400)" do
+        body = { meta: { error: "exactly one identifier (id, email, phone, or internal) is required" } }
+        stub_request(:post, api_uri('/v1/live_notifications/start'))
+          .to_return(status: 400, body: body.to_json, headers: {})
+
+        expect { client.start_live_notification(request) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("exactly one identifier (id, email, phone, or internal) is required")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#update_live_notification" do
+      let(:request) do
+        {
+          instance_id: instance_id,
+          content_state: { status: "Out for delivery", segmentsTotal: 4, segmentsComplete: 3 },
+          attributes: { header: "Order 1001" },
+          push_payload: { alert: { title: "Order 1001", body: "Out for delivery", sound: "default" } },
+          deep_link: "myapp://orders/1001",
+        }
+      end
+
+      it "sends a POST request with the request as given and returns the parsed response" do
+        stub = stub_request(:post, api_uri('/v1/live_notifications/update'))
+          .with(headers: request_headers, body: json(request))
+          .to_return(status: 200, body: instance_body.to_json, headers: {})
+
+        expect(client.update_live_notification(request)).to eq("instance_id" => instance_id)
+        expect(stub).to have_been_requested
+      end
+
+      it "sends a request with string keys" do
+        input = { "instance_id" => instance_id, "content_state" => { "status" => "Out for delivery" } }
+        stub = stub_request(:post, api_uri('/v1/live_notifications/update'))
+          .with(body: json(input))
+          .to_return(status: 200, body: instance_body.to_json, headers: {})
+
+        client.update_live_notification(input)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error without a request when the request or instance id is missing" do
+        [nil, instance_id, [request]].each do |bad|
+          expect {
+            client.update_live_notification(bad)
+          }.to raise_error(ArgumentError, "request must be a hash")
+        end
+
+        [request.except(:instance_id), *[nil, "", "  ", 1].map { |id| request.merge(instance_id: id) }].each do |bad|
+          expect {
+            client.update_live_notification(bad)
+          }.to raise_error(ArgumentError, "instance_id must be a non-empty string")
+        end
+
+        expect(a_request(:any, /live_notifications/)).not_to have_been_made
+      end
+
+      it "raises the error for an instance id that isn't a ULID (400)" do
+        stub_request(:post, api_uri('/v1/live_notifications/update'))
+          .to_return(status: 400, body: { meta: { error: "invalid instance_id" } }.to_json, headers: {})
+
+        expect { client.update_live_notification(request.merge(instance_id: "nope")) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("invalid instance_id")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+    end
+
+    describe "#end_live_notification" do
+      it "sends a POST request with the request as given and returns the parsed response" do
+        request = { instance_id: instance_id, content_state: { status: "Delivered", segmentsTotal: 4, segmentsComplete: 4 } }
+        stub = stub_request(:post, api_uri('/v1/live_notifications/end'))
+          .with(headers: request_headers, body: json(request))
+          .to_return(status: 200, body: instance_body.to_json, headers: {})
+
+        expect(client.end_live_notification(request)).to eq("instance_id" => instance_id)
+        expect(stub).to have_been_requested
+      end
+
+      it "sends a request with nothing but the instance id, with a string key" do
+        input = { "instance_id" => instance_id }
+        stub = stub_request(:post, api_uri('/v1/live_notifications/end'))
+          .with(body: json(input))
+          .to_return(status: 200, body: instance_body.to_json, headers: {})
+
+        client.end_live_notification(input)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error without a request when the request or instance id is missing" do
+        [nil, instance_id, [{ instance_id: instance_id }]].each do |bad|
+          expect {
+            client.end_live_notification(bad)
+          }.to raise_error(ArgumentError, "request must be a hash")
+        end
+
+        [{}, *[nil, "", "  ", 1].map { |id| { instance_id: id } }].each do |bad|
+          expect {
+            client.end_live_notification(bad)
+          }.to raise_error(ArgumentError, "instance_id must be a non-empty string")
+        end
+
+        expect(a_request(:any, /live_notifications/)).not_to have_been_made
+      end
+
+      it "raises the error for an alert without a body (400)" do
+        stub_request(:post, api_uri('/v1/live_notifications/end'))
+          .to_return(status: 400, body: { meta: { error: "push_payload.alert requires a title and body" } }.to_json, headers: {})
+
+        expect { client.end_live_notification(instance_id: instance_id, push_payload: { alert: { title: "Done" } }) }.to(
+          raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("400") }
+        )
+      end
+    end
+
+    describe "#get_live_notification" do
+      let(:status_body) do
+        {
+          instance_id: instance_id, notification_type: "io.customer.livenotifications.segments", platform: "ios",
+          state: "active", failure_reason: nil, started_at: 1_700_000_000, ended_at: nil, expires_at: 1_700_021_600,
+          last_delivery: { id: "dlv_1", operation: "start", status: "sent", source: "api", created_at: 1_700_000_001 },
+        }
+      end
+
+      it "sends a GET request to the instance's path and returns the parsed response" do
+        stub = stub_request(:get, api_uri("/v1/live_notifications/#{instance_id}"))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: status_body.to_json, headers: {})
+
+        expect(client.get_live_notification(instance_id)).to eq(JSON.parse(status_body.to_json))
+        expect(stub).to have_been_requested
+        expect(
+          a_request(:get, api_uri("/v1/live_notifications/#{instance_id}")).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type")
+          }
+        ).to have_been_made
+      end
+
+      it "escapes the instance id" do
+        stub = stub_request(:get, api_uri('/v1/live_notifications/a%2F..%3Fb%20c%23d'))
+          .to_return(status: 200, body: status_body.to_json, headers: {})
+
+        client.get_live_notification("a/..?b c#d")
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when the instance id is missing" do
+        [nil, "", "  ", 1, :id].each do |bad|
+          expect {
+            client.get_live_notification(bad)
+          }.to raise_error(ArgumentError, "instance_id must be a non-empty string")
+        end
+      end
+
+      it "handles an activity that isn't processed yet (404)" do
+        stub_request(:get, api_uri("/v1/live_notifications/#{instance_id}"))
+          .to_return(status: 404, body: "not found", headers: {})
+
+        expect { client.get_live_notification(instance_id) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("not found")
+            expect(error.code).to eq("404")
+          }
+        )
+      end
+    end
+  end
 end

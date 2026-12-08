@@ -2192,6 +2192,142 @@ module Customerio
       deliver(account_audit_logs_path(audit_log_id), nil, :get)
     end
 
+    # Starts a live notification, an iOS Live Activity or an Android live
+    # notification, for a person. Customer.io mints an `instance_id` for the
+    # new activity and returns it, `{ "instance_id" => "..." }`: pass it to
+    # #update_live_notification, #end_live_notification and
+    # #get_live_notification.
+    #
+    # request is a Hash sent as given, with the reference's snake_case keys
+    # as Symbols or Strings:
+    #   :identifiers       - the person, who must already exist: exactly one
+    #                        of :id, :email, :phone or :internal (the
+    #                        person's cio_id without the `cio_` prefix). You
+    #                        can't target anonymous profiles. Required
+    #   :notification_type - the reverse-DNS identifier of the activity type,
+    #                        like "io.customer.livenotifications.segments";
+    #                        it must match a type your app registered with
+    #                        the SDK. Required
+    #   :attributes        - static fields used to create the activity, at
+    #                        least one; on iOS they can't change after
+    #                        start. Required
+    #   :content_state     - the initial dynamic content, at least one
+    #                        field. Required
+    #   :device_id         - the device token of the device to start it on
+    #   :platform          - "ios" or "android"
+    #   :app_identifier    - the bundle ID or package name of the app to
+    #                        start it on, when your workspace has multiple
+    #                        apps
+    #   :push_payload      - the alert shown when the activity starts,
+    #                        `{ alert: { title:, body:, sound: } }`; required
+    #                        for iOS
+    #   :deep_link         - a link to open when the person taps the activity
+    #   :expiration        - a Unix timestamp (seconds) at most 6 hours from
+    #                        now; by default the activity expires 6 hours
+    #                        after it starts
+    #
+    # On iOS this is a push-to-start, which needs iOS 17.2 or later and a
+    # push-to-start token for the notification_type on the device (the iOS
+    # SDK registers one); on Android the SDK renders an FCM data message. The
+    # activity is queued, so #get_live_notification can answer 404 for a
+    # moment after this returns. The API answers 400, raised as
+    # InvalidResponse, for a malformed request, like a missing required field
+    # or a `cio_`-prefixed :internal, and 404 for a person who doesn't exist.
+    # A request or identifiers that aren't a Hash, or a missing
+    # notification_type, raise ArgumentError before anything is sent.
+    def start_live_notification(request)
+      validate_hash!(request, "request")
+      validate_hash!(hash_value(request, :identifiers), "identifiers")
+      validate_non_empty_string!(hash_value(request, :notification_type), "notification_type")
+
+      deliver(live_notifications_path("start"), request)
+    end
+
+    # Pushes a new content state to a running live notification, by the
+    # `instance_id` #start_live_notification returned. The device re-renders
+    # the activity from the state you send, so send the full content state
+    # every time, not just the fields that changed: the platforms don't
+    # support partial updates.
+    #
+    # request is a Hash sent as given, with Symbol or String keys:
+    #   :instance_id   - the activity's instance ID. Required
+    #   :content_state - the complete new content state. Required
+    #   :attributes    - static fields, for renderers that need them
+    #                    alongside the content state; on iOS they can't
+    #                    change after start
+    #   :push_payload  - an alert to go with the update,
+    #                    `{ alert: { title:, body:, sound: } }`; an alert
+    #                    needs both its title and body
+    #   :deep_link     - a link to open when the person taps the activity
+    #
+    # Returns the parsed response, `{ "instance_id" => "..." }`. The API
+    # answers 400, raised as InvalidResponse, for a malformed request, an
+    # instance_id that isn't a valid ULID or an alert without a title or
+    # body. A request that isn't a Hash, or a missing instance_id, raises
+    # ArgumentError before anything is sent.
+    def update_live_notification(request)
+      validate_live_notification_instance!(request)
+
+      deliver(live_notifications_path("update"), request)
+    end
+
+    # Ends a running live notification, by the `instance_id`
+    # #start_live_notification returned, optionally with a final content
+    # state to show. On iOS the system dismisses the activity from the Lock
+    # Screen; on Android the SDK normally renders the final content as a
+    # notification that is no longer ongoing.
+    #
+    # request is a Hash sent as given, with Symbol or String keys:
+    #   :instance_id   - the activity's instance ID. Required
+    #   :content_state - the final content state to show; defaults to the
+    #                    last state you sent
+    #   :attributes    - static fields, for renderers that need them
+    #                    alongside the content state
+    #   :push_payload  - an alert to go with the end event,
+    #                    `{ alert: { title:, body:, sound: } }`; an alert
+    #                    needs both its title and body
+    #   :deep_link     - a link to open when the person taps the activity
+    #
+    # Returns the parsed response, `{ "instance_id" => "..." }`. The API
+    # answers 400, raised as InvalidResponse, for a malformed request, an
+    # instance_id that isn't a valid ULID or an alert without a title or
+    # body. A request that isn't a Hash, or a missing instance_id, raises
+    # ArgumentError before anything is sent.
+    def end_live_notification(request)
+      validate_live_notification_instance!(request)
+
+      deliver(live_notifications_path("end"), request)
+    end
+
+    # Gets a live notification's current state, lifecycle timestamps and the
+    # status of its most recent delivery, by the `instance_id`
+    # #start_live_notification returned. Returns the parsed response:
+    #   instance_id       - the activity's instance ID
+    #   notification_type - the activity's reverse-DNS type identifier
+    #   platform          - the device platform, "ios" or "android"
+    #   state             - "active", "ended", "expired" or "failed"
+    #   failure_reason    - why the activity failed, when state is
+    #                       "failed"; otherwise nil
+    #   started_at        - when the activity started (Unix timestamp)
+    #   ended_at          - when it ended (Unix timestamp), or nil
+    #   expires_at        - when it expires (Unix timestamp), or nil
+    #   last_delivery     - the most recent delivery, `{ "id" => ...,
+    #                       "operation" => ..., "status" => ...,
+    #                       "source" => ..., "created_at" => ... }`, or nil.
+    #                       operation is "start", "update" or "end", and
+    #                       status "queued", "sent", "failed" or
+    #                       "undeliverable"
+    #
+    # A recently started activity can answer 404, raised as InvalidResponse,
+    # until it's processed. The API answers 400 for an instance_id that isn't
+    # a valid ULID. A missing instance_id raises ArgumentError before
+    # anything is sent.
+    def get_live_notification(instance_id)
+      validate_non_empty_string!(instance_id, "instance_id")
+
+      deliver(live_notifications_path(escape(instance_id)), nil, :get)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -2287,6 +2423,12 @@ module Customerio
     def validate_hash_array!(value, name)
       valid = value.is_a?(Array) && !value.empty? && value.all?(Hash)
       raise ArgumentError, "#{name} must be a non-empty array of hashes" unless valid
+    end
+
+    # Checks a live notification update or end request before it is sent.
+    def validate_live_notification_instance!(request)
+      validate_hash!(request, "request")
+      validate_non_empty_string!(hash_value(request, :instance_id), "instance_id")
     end
 
     # Reads an IO's remaining bytes for #create_asset. IO#read with a length
@@ -2467,6 +2609,10 @@ module Customerio
 
     def account_audit_logs_path(*segments)
       ["/v1/account/audit_logs", *segments].join("/")
+    end
+
+    def live_notifications_path(*segments)
+      ["/v1/live_notifications", *segments].join("/")
     end
   end
 end
