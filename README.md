@@ -1323,6 +1323,45 @@ end
 
 `list_ip_addresses` returns `{ "ip_addresses" => [...] }`, each item an IP address as a plain string, such as `"35.188.196.183"`. It takes no parameters. With the one-key client, the same call is on `cio.api_client`.
 
+### Manage ESP suppressions
+
+The email service provider (ESP) suppresses addresses that bounce or report your email as spam. You can look these up, and suppress or un-suppress an address, using the `APIClient`. A `suppression_type` is `"bounces"`, `"spam_reports"`, `"blocks"` or `"invalid_emails"`; only `bounces` and `spam_reports` hold addresses, and only they can be written.
+
+* `search_suppression(email)`: whether, and why, the address is suppressed, checking the bounces and spam reports on all of your sending domains, as `{ "category" => "bounces", "suppressions" => [...] }`. When the address isn't suppressed, `suppressions` is `nil` and there is no `category`.
+* `list_suppressions(suppression_type, options = {})`: the addresses suppressed for one reason, as `{ "category" => ..., "suppressions" => [...] }`. Every `options` key is optional: `:limit` (up to 1000, 100 by default), `:offset` (the number of addresses to skip) and `:domain` (one sending domain, like `"mail.example.com"`). `suppressions` is `nil`, with no `category`, when no addresses match, and always for `blocks` and `invalid_emails`.
+* `list_domain_suppressions(domain_name, suppression_type, options = {})`: one page of the addresses suppressed for one reason on one sending domain, as `{ "category" => ..., "suppressions" => [...], "next" => "..." }`; faster than `list_suppressions` for a large list. `suppression_type` is `"bounces"` or `"spam_reports"`. Every `options` key is optional: `:limit` (up to 1000, 100 by default), `:email` (only this address; the page holds at most one suppression) and `:start` (the `next` value of the previous page). The list ends with a page that has no suppressions, and no `category` or `next`. The API answers 400 (`Customerio::InvalidResponse`) for another type and 404 for a domain that isn't one of your sending domains.
+* `create_suppression(suppression_type, email)`: suppresses the address at the ESP, on every sending domain, and returns `{}`. The address is suppressed only at the ESP, not in Customer.io: the person stays in your workspace, but the ESP blocks email to the address.
+* `delete_suppression(suppression_type, email)`: removes the address from that list and returns `nil`. Removing an address that isn't on the list succeeds.
+
+Each suppression has `created` (when the ESP suppressed the address, in Unix seconds), `email`, `reason` and `status` (normally `"550"`); `reason` and `status` are empty for a spam report. The writes take `"bounces"` or `"spam_reports"`; the API answers 400 (`Customerio::InvalidResponse`) for another type. Other `options` keys are not sent, and a missing argument raises `ArgumentError` before anything is sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  result = client.search_suppression("bounced.person@example.com")
+  puts result["category"] if result["suppressions"]
+
+  # Page through the bounces on one sending domain.
+  page = client.list_domain_suppressions("mail.example.com", "bounces", limit: 500)
+  loop do
+    page["suppressions"].each { |suppression| puts suppression["email"] }
+    break if page["next"].to_s.empty?
+
+    page = client.list_domain_suppressions("mail.example.com", "bounces", limit: 500, start: page["next"])
+  end
+
+  client.create_suppression("bounces", "person@example.com")
+  client.delete_suppression("bounces", "person@example.com")
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.search_suppression`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:
