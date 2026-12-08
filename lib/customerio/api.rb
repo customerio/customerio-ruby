@@ -22,6 +22,10 @@ module Customerio
     }.freeze
     private_constant :ASSET_CONTENT_TYPES
 
+    # How many bytes #create_asset reads from an IO at a time.
+    ASSET_READ_CHUNK = 64 * 1024
+    private_constant :ASSET_READ_CHUNK
+
     def initialize(app_key, options = {})
       options = options.dup
       options[:region] = Regions::US if options[:region].nil?
@@ -1717,7 +1721,10 @@ module Customerio
     # Uploads a file to the asset library, as multipart/form-data. file is a
     # Hash:
     #   :data             - the file's bytes, a String (read it with
-    #                       File.binread) or an IO to read them from; required
+    #                       File.binread) or an IO to read them from; required.
+    #                       An IO's raw bytes are read from its current
+    #                       position; it is not rewound, closed or switched
+    #                       to binary mode.
     #   :filename         - the file's name, like "logo.png"; a non-empty
     #                       String, required. It is the asset's name unless
     #                       you send :name.
@@ -1961,10 +1968,22 @@ module Customerio
       raise ArgumentError, "#{name} must be a non-empty string" unless valid
     end
 
+    # Reads an IO's remaining bytes for #create_asset. IO#read with a length
+    # reads raw bytes without transcoding, so a file opened in text mode or
+    # with an internal encoding hands over its bytes, and the caller's IO (or
+    # a StringIO's string) is left as it was: no binmode.
+    def read_asset_bytes(io)
+      bytes = String.new(encoding: Encoding::BINARY)
+      while (chunk = io.read(ASSET_READ_CHUNK))
+        bytes << chunk
+      end
+      bytes
+    end
+
     # Builds the multipart file part of #create_asset from its file Hash.
     def asset_file_part(file)
       data = hash_value(file, :data)
-      data = data.read if data.respond_to?(:read)
+      data = read_asset_bytes(data) if data.respond_to?(:read)
       raise ArgumentError, "data must be a string or an IO" unless data.is_a?(String)
 
       filename = hash_value(file, :filename)
