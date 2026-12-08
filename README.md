@@ -1362,6 +1362,30 @@ end
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.search_suppression`.
 
+### Describe attributes and events in the data index
+
+The `APIClient` adds attributes and events to your workspace's data index, or updates the ones it has, with a description of what each means. Descriptions help Customer.io's AI tools understand your data. These calls describe your data; to set attributes on people or send events, use the Track or Pipelines API.
+
+* `batch_update_attributes(attributes)` takes an Array of Hashes with `name` (required), `description` (optional, up to 255 characters) and `privacy_level` (optional: `0` not sensitive, `1` sensitive). Only accounts with sensitive attributes, a Premium plan feature, can set `privacy_level`; for other accounts the API refuses it.
+* `batch_update_events(events)` takes an Array of Hashes with `name` (required) and `description` (optional, up to 255 characters).
+
+Each call takes 1 to 100 items, sent as given, adds the names the data index doesn't have yet and updates the ones it has, and returns `nil` (the API answers 204 No Content). A new attribute or event shows in the Data Index once a person has the attribute or performs the event. The API answers 422 (`Customerio::InvalidResponse`) for more than 100 items, an item without a `name`, a `description` over 255 characters or a refused `privacy_level`. An Array that is empty or holds something other than Hashes raises `ArgumentError` before anything is sent.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  client.batch_update_attributes([{ name: "plan", description: "The person's plan." }])
+  client.batch_update_events([{ name: "purchase_completed", description: "A paid order." }])
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.batch_update_events`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:
