@@ -8216,4 +8216,56 @@ describe Customerio::APIClient do
       end
     end
   end
+
+  context "workspaces" do
+    def get_request_headers
+      { 'Authorization': "Bearer #{app_key}", 'User-Agent': 'Customer.io Ruby Client/' + Customerio::VERSION }
+    end
+
+    let(:workspace) do
+      {
+        id: 101, name: "Workspace 1", messages_sent: 100202, billable_messages_sent: 75124,
+        people: 25666, object_types: 4, objects: 10
+      }
+    end
+
+    describe "#list_workspaces" do
+      it "sends a GET request to the workspaces path and returns the parsed response" do
+        other = workspace.merge(id: 102, name: "Workspace 2", messages_sent: 0, billable_messages_sent: 0, people: 0, object_types: 0, objects: 0)
+        body = { workspaces: [workspace, other] }
+
+        stub = stub_request(:get, api_uri('/v1/workspaces'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_workspaces).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested
+      end
+
+      it "sends no body, no Content-Type and no query string" do
+        stub_request(:get, api_uri('/v1/workspaces'))
+          .to_return(status: 200, body: { workspaces: [workspace] }.to_json, headers: {})
+
+        expect(client.list_workspaces["workspaces"].first["billable_messages_sent"]).to eq(75124)
+
+        expect(
+          a_request(:get, api_uri('/v1/workspaces')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type") && request.uri.query.nil?
+          }
+        ).to have_been_made
+      end
+
+      it "handles failures (5xx)" do
+        stub_request(:get, api_uri('/v1/workspaces'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_workspaces }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
+  end
 end

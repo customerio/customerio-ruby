@@ -2066,6 +2066,27 @@ module Customerio
       deliver(data_index_path("events"), { events: events })
     end
 
+    # Lists the workspaces in your account: every workspace in the account,
+    # not only the one the API key belongs to. Returns the parsed response,
+    # `{ "workspaces" => [...] }`. Each workspace has its `id` and `name`,
+    # and its counts:
+    #   messages_sent          - messages sent via any channel in the current
+    #                            billing period
+    #   billable_messages_sent - emails sent that count toward billing in the
+    #                            current billing period
+    #   people                 - the current count of people profiles in the
+    #                            workspace
+    #   object_types           - the current count of object types in the
+    #                            workspace
+    #   objects                - the current count of object profiles in the
+    #                            workspace
+    #
+    # Customer.io caches these counts, so they can be up to two hours old.
+    # Takes no parameters.
+    def list_workspaces
+      deliver(workspaces_path, nil, :get)
+    end
+
     private
 
     # Sends a GET to one of a person's resources, like "segments", with the
@@ -2329,6 +2350,10 @@ module Customerio
 
     def data_index_path(kind)
       "/v1/data_index/#{kind}"
+    end
+
+    def workspaces_path
+      "/v1/workspaces"
     end
   end
 end

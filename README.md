@@ -1386,6 +1386,26 @@ end
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.batch_update_events`.
 
+### List the workspaces in your account
+
+The `APIClient` lists the workspaces in your account, not only the one your API key belongs to, with each workspace's counts.
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+begin
+  client.list_workspaces["workspaces"].each do |workspace|
+    puts workspace["name"], workspace["messages_sent"]
+  end
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+`list_workspaces` returns `{ "workspaces" => [...] }`. Each workspace has its `id`, `name`, `messages_sent` (messages sent via any channel in the current billing period), `billable_messages_sent` (emails sent that count toward billing in the current billing period), `people`, `object_types` and `objects` (the current counts of people profiles, object types and object profiles in the workspace). Customer.io caches these counts, so they can be up to two hours old. It takes no parameters. With the one-key client, the same call is on `cio.api_client`.
+
 ### Import data from a CSV
 
 You can start a CSV import and read its result using the `APIClient`. Create a `CreateImportRequest` containing:
