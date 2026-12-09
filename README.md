@@ -724,6 +724,18 @@ To opt a person out of senders, or back in to them, call `update_customer_optout
 client.update_customer_optouts("5", [{ from: "+15551234567", optout: true, channel: "sms" }])
 ```
 
+To list everyone in the workspace who has opted out of a sender, call `list_optouts(options = {})`. Each item is a person, with `customer_id`, `cio_id` and `optouts` (their senders, each with `channel` and `from`). `options` takes `:from` (only people opted out of that sender, on any channel), `:limit` (up to 1000, 100 by default) and `:start`, the `next` value of the previous page; `next` is absent or empty on the last page.
+
+```ruby
+page = client.list_optouts(from: "+15551234567", limit: 100)
+loop do
+  page["optouts"].each { |person| puts person["customer_id"], person["optouts"].length }
+  break if page["next"].to_s.empty?
+
+  page = client.list_optouts(from: "+15551234567", limit: 100, start: page["next"])
+end
+```
+
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.get_customer_attributes("5")`.
 
 ### Look up and manage segments

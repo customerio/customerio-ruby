@@ -2586,6 +2586,107 @@ describe Customerio::APIClient do
         )
       end
     end
+
+    describe "#list_optouts" do
+      let(:body) do
+        {
+          optouts: [
+            {
+              customer_id: "abc123",
+              cio_id: "03000001",
+              optouts: [{ channel: "sms", from: "+15551234567" }, { channel: "whatsapp", from: "+15559876543" }]
+            }
+          ],
+          next: "MTox"
+        }
+      end
+
+      it "sends a GET request to the optouts path with no query string and returns the parsed response" do
+        stub = stub_request(:get, api_uri('/v1/optouts'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        expect(client.list_optouts).to eq(JSON.parse(body.to_json))
+        expect(client.list_optouts({})).to eq(JSON.parse(body.to_json))
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "sends no body, no Content-Type and no query string" do
+        stub_request(:get, api_uri('/v1/optouts'))
+          .to_return(status: 200, body: { optouts: [] }.to_json, headers: {})
+
+        expect(client.list_optouts["optouts"]).to eq([])
+
+        expect(
+          a_request(:get, api_uri('/v1/optouts')).with { |request|
+            request.body.nil? && !request.headers.key?("Content-Type") && request.uri.query.nil?
+          }
+        ).to have_been_made
+      end
+
+      it "sends from, start and limit as a query string, drops other keys and nil values" do
+        stub = stub_request(:get, api_uri('/v1/optouts'))
+          .with(headers: get_request_headers, query: { from: "+15551234567", start: "MTox", limit: "2" })
+          .to_return(status: 200, body: body.to_json, headers: {})
+
+        client.list_optouts(from: "+15551234567", start: "MTox", limit: 2, channel: "sms")
+        client.list_optouts(from: "+15551234567", start: "MTox", limit: 2, id_type: nil)
+
+        expect(stub).to have_been_requested.twice
+      end
+
+      it "escapes the sender in the query string" do
+        stub_request(:get, /api.customer.io\/v1\/optouts/)
+          .to_return(status: 200, body: { optouts: [] }.to_json, headers: {})
+
+        client.list_optouts(from: "+15551234567")
+
+        expect(
+          a_request(:get, /api.customer.io\/v1\/optouts/).with { |request|
+            request.uri.query == "from=%2B15551234567"
+          }
+        ).to have_been_made
+      end
+
+      it "does not send a nil from" do
+        stub = stub_request(:get, api_uri('/v1/optouts'))
+          .with(query: { limit: "10" })
+          .to_return(status: 200, body: { optouts: [] }.to_json, headers: {})
+
+        client.list_optouts(from: nil, limit: 10)
+
+        expect(stub).to have_been_requested
+      end
+
+      it "raises an error when options is not a hash" do
+        expect {
+          client.list_optouts("+15551234567")
+        }.to raise_error(ArgumentError, "options must be a hash")
+      end
+
+      it "handles bad requests (400)" do
+        stub_request(:get, api_uri('/v1/optouts?start=bad'))
+          .to_return(status: 400, body: { errors: [{ detail: "invalid cursor" }] }.to_json, headers: {})
+
+        expect { client.list_optouts(start: "bad") }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+
+      it "handles failures (5xx)" do
+        stub_request(:get, api_uri('/v1/optouts'))
+          .to_return(status: 500, body: "Server unavailable", headers: {})
+
+        expect { client.list_optouts }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("Server unavailable")
+            expect(error.code).to eq("500")
+          }
+        )
+      end
+    end
   end
 
   context "segments" do

@@ -561,6 +561,28 @@ module Customerio
       deliver(customers_path(escape(customer_id), "optouts"), { optouts: optouts }, :put)
     end
 
+    # Lists the people in the workspace who have opted out of a sender, on
+    # every channel (SMS and WhatsApp), one page at a time.
+    #
+    # options filters and pages the list; each key is optional:
+    #   :from  - only people opted out of this sender, on any channel: for
+    #            SMS a sender phone number (E.164), an alphanumeric sender ID
+    #            or a messaging-service SID, for WhatsApp the sender phone
+    #            number
+    #   :start - the `next` value of the previous page
+    #   :limit - the most people to return on a page, up to 1000 (100 by
+    #            default)
+    #
+    # Other keys are not sent, nor are nil values. Returns the parsed
+    # response, `{ "optouts" => [...], "next" => "..." }`. Each item is one
+    # person, with their `customer_id`, `cio_id` and `optouts`: the senders
+    # they have opted out of, each `{ "channel" => "sms", "from" => ... }`
+    # as #get_customer_optouts lists them. Pass `next` as :start to read the
+    # next page; `next` is absent or empty on the last page.
+    def list_optouts(options = {})
+      deliver(with_query(optouts_path, options, %i[from start limit]), nil, :get)
+    end
+
     # Lists the segments in the workspace, without their members. Returns the
     # parsed response, `{ "segments" => [...] }`.
     def list_segments
@@ -2521,6 +2543,10 @@ module Customerio
 
     def customers_path(*segments)
       ["/v1/customers", *segments].join("/")
+    end
+
+    def optouts_path
+      "/v1/optouts"
     end
 
     def segments_path(*segments)
