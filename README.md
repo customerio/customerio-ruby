@@ -1525,9 +1525,11 @@ You can start a CSV import and read its result using the `APIClient`. Create a `
 
 * `name`: a name for the import.
 * `data_file_url`: the public URL of your CSV file.
-* `type`: what the file holds: `people`, `event`, `object`, `relationship` or `device`.
-* `identifier`: the column that identifies each person, `id` or `email`. Every type except `object` needs it.
+* `type`: what the file holds: `people`, `event`, `object`, `relationship`, `device` or `geoset`.
+* `identifier`: the column that identifies each person, `id` or `email`. Every type except `object` and `geoset` needs it.
 * `description`: optional notes about the import.
+* `geoset_id` (`geoset` imports only): the ID of the geofence set to import geofences into, as a string. The set must already exist in your workspace.
+* `geoset_mode` (`geoset` imports only, optional): `merge` (the default) adds new geofences and updates existing ones; `replace` replaces all the geofences already in the set with the ones you import.
 
 Use `create_import` to start the import, then `get_import` with the returned `id` to check on it. This example adds push tokens to people who already exist:
 
@@ -1564,6 +1566,19 @@ A `device` file needs these columns:
 Any other column is saved as a device attribute.
 
 A device import only adds devices to people who already exist. It skips rows for people it can't find and tokens that repeat for another person. The skipped rows and the reason for each are in the file at `error_download_url`, which can be set even when the import succeeds. To get the file, send a GET request to `error_download_url` with your app key as a Bearer token. The answer is JSON like `{"url": "..."}`, where `url` is a temporary link to the CSV.
+
+A `geoset` import reads a CSV, GeoJSON or GeoJSONL file of geofences. Customer.io doesn't check the set when it accepts the request: an import whose `geoset_id` doesn't match a set is accepted and fails afterward, so check its `state` with `get_import`:
+
+```ruby
+request = Customerio::CreateImportRequest.new(
+  name: "Store geofences",
+  data_file_url: "https://example.com/stores.geojson",
+  type: "geoset",
+  geoset_id: "12",
+  geoset_mode: "merge",
+)
+import = client.create_import(request)["import"]
+```
 
 With the one-key client, these calls are on `cio.api_client`, like `cio.api_client.create_import(request)`.
 
