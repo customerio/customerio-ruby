@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.14.0](https://github.com/customerio/customerio-ruby/compare/v6.13.0...v6.14.0) (2026-12-10)
+
+
+### Features
+
+* **track:** unsubscribe a person from a delivery ([#233](https://github.com/customerio/customerio-ruby/issues/233)) ([40b6099](https://github.com/customerio/customerio-ruby/commit/40b6099dd0d0e0397e1ecf3fd30d557c83b61330))
+
 ## [6.13.0](https://github.com/customerio/customerio-ruby/compare/v6.12.0...v6.13.0) (2026-12-10)
 
 
