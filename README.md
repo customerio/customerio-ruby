@@ -443,7 +443,7 @@ Create a new `SendEmailRequest` object containing:
 
 * `transactional_message_id`: the ID of the transactional message you want to send, or the `body`, `from`, and `subject` of a new message.
 * `to`: the email address of your recipients 
-* an `identifiers` object containing the `email` and/or `id` of your recipient. If the person you reference by email or ID does not exist, Customer.io creates them.
+* an optional `identifiers` object containing the `email` and/or `id` of your recipient. If the person you reference by email or ID does not exist, Customer.io creates them. You can leave `identifiers` out when `to` is a single address: Customer.io then uses that address as the person's `email` identifier. Leave the key out rather than setting it to `nil`, which the API refuses.
 * a `message_data` object containing properties that you want reference in your message using liquid.
 * You can also send attachments with your message. Use `attach` to encode attachments.
 
