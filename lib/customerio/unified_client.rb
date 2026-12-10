@@ -72,12 +72,20 @@ module Customerio
       guard(:track) { track_client.identify(attributes) }
     end
 
-    def track(customer_id, event_name, attributes = {}, id: nil, timestamp: nil)
-      guard(:track) { track_client.track(customer_id, event_name, attributes, id: id, timestamp: timestamp) }
+    # `event_type` (optional): the event's `type`, as on Client#track.
+    def track(customer_id, event_name, attributes = {}, id: nil, timestamp: nil, event_type: nil) # rubocop:disable Metrics/ParameterLists
+      guard(:track) do
+        track_client.track(customer_id, event_name, attributes, id: id, timestamp: timestamp, event_type: event_type)
+      end
     end
 
-    def track_anonymous(anonymous_id, event_name, attributes = {}, id: nil, timestamp: nil)
-      guard(:track) { track_client.track_anonymous(anonymous_id, event_name, attributes, id: id, timestamp: timestamp) }
+    # `event_type` (optional): the event's `type`, as on Client#track_anonymous.
+    def track_anonymous(anonymous_id, event_name, attributes = {}, id: nil, timestamp: nil, event_type: nil) # rubocop:disable Metrics/ParameterLists
+      guard(:track) do
+        track_client.track_anonymous(
+          anonymous_id, event_name, attributes, id: id, timestamp: timestamp, event_type: event_type
+        )
+      end
     end
 
     def pageview(customer_id, page, attributes = {})

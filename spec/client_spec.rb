@@ -417,6 +417,31 @@ describe Customerio::Client do
       client.track(5, "purchase", {type: "socks", price: "13.99"}, timestamp: 1561231234)
     end
 
+    it "sends an event type via keyword arg, apart from the attributes" do
+      stub = stub_request(:post, api_uri('/api/v1/customers/5/events')).
+        with(body: {
+          name: "/pricing",
+          data: { type: "socks" },
+          type: "page",
+          id: "01HB4HBDKTFWYZCK01DMRSWRFD",
+          timestamp: 1561231234
+        }).
+        to_return(status: 200, body: "", headers: {})
+
+      client.track(5, "/pricing", { type: "socks" }, id: "01HB4HBDKTFWYZCK01DMRSWRFD", timestamp: 1561231234, event_type: "page")
+      expect(stub).to have_been_requested
+    end
+
+    it "leaves the event type out when event_type is nil or blank" do
+      stub = stub_request(:post, api_uri('/api/v1/customers/5/events')).
+        with(body: { name: "purchase", data: {} }).
+        to_return(status: 200, body: "", headers: {})
+
+      client.track(5, "purchase", event_type: nil)
+      client.track(5, "purchase", event_type: "")
+      expect(stub).to have_been_requested.twice
+    end
+
     it "allows sending of a timestamp via attributes for backwards compat" do
       stub_request(:post, api_uri('/api/v1/customers/5/events')).
         with(body: json({
@@ -584,6 +609,29 @@ describe Customerio::Client do
           to_return(status: 200, body: "", headers: {})
 
         client.track_anonymous(anon_id, "purchase", {}, id: "01HB4HBDKTFWYZCK01DMRSWRFD")
+      end
+
+      it "sends an event type via keyword arg" do
+        stub = stub_request(:post, api_uri('/api/v1/events')).
+          with(body: {
+            anonymous_id: anon_id,
+            name: "Home",
+            data: {},
+            type: "screen"
+          }).
+          to_return(status: 200, body: "", headers: {})
+
+        client.track_anonymous(anon_id, "Home", event_type: "screen")
+        expect(stub).to have_been_requested
+      end
+
+      it "leaves the event type out when event_type is nil" do
+        stub = stub_request(:post, api_uri('/api/v1/events')).
+          with(body: { anonymous_id: anon_id, name: "purchase", data: {} }).
+          to_return(status: 200, body: "", headers: {})
+
+        client.track_anonymous(anon_id, "purchase", {}, event_type: nil)
+        expect(stub).to have_been_requested
       end
     end
   end

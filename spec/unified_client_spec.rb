@@ -116,6 +116,21 @@ describe Customerio::UnifiedClient do
       expect(anonymous_events).to have_been_requested
     end
 
+    it "passes event_type through track and track_anonymous" do
+      customer_events = stub_request(:post, "https://track.customer.io/api/v1/customers/user_123/events")
+        .with(headers: bearer(us_key), body: { name: "/pricing", data: {}, type: "page" })
+        .to_return(status: 200, body: "")
+      anonymous_events = stub_request(:post, "https://track.customer.io/api/v1/events")
+        .with(headers: bearer(us_key), body: { name: "Home", data: {}, anonymous_id: "anon_1", type: "screen" })
+        .to_return(status: 200, body: "")
+
+      client.track("user_123", "/pricing", event_type: "page")
+      client.track_anonymous("anon_1", "Home", event_type: "screen")
+
+      expect(customer_events).to have_been_requested
+      expect(anonymous_events).to have_been_requested
+    end
+
     it "lets a public key track" do
       stub = stub_request(:put, "https://track.customer.io/api/v1/customers/user_123")
         .with(headers: bearer(public_key))
