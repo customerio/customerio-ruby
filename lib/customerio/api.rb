@@ -38,6 +38,24 @@ module Customerio
     AUDIT_LOG_OPTIONS = (ACCOUNT_AUDIT_LOG_OPTIONS + %i[campaign_id campaign_type]).freeze
     private_constant :AUDIT_LOG_OPTIONS
 
+    # The API's own error for each required field of the push, SMS, WhatsApp,
+    # inbox and in-app sends, raised by #send_push and the others when the
+    # request leaves the field out.
+    SEND_FIELD_ERRORS = {
+      transactional_message_id: 'Missing required field: "transactional_message_id"',
+      identifiers: 'Missing required field: "identifiers".'
+    }.freeze
+    private_constant :SEND_FIELD_ERRORS
+
+    # The API's error for a collection source with no credentials, by
+    # provider.
+    COLLECTION_SOURCE_CREDENTIAL_ERRORS = {
+      "s3" => "an s3 source needs access_key_id and secret_access_key",
+      "gcs" => "a gcs source needs service_account_key",
+      "azure" => "sas_url must be an https URL on blob.core.windows.net"
+    }.freeze
+    private_constant :COLLECTION_SOURCE_CREDENTIAL_ERRORS
+
     def initialize(app_key, options = {})
       options = options.dup
       options[:region] = Regions::US if options[:region].nil?
@@ -57,30 +75,35 @@ module Customerio
 
     def send_push(req)
       validate_request!(req, SendPushRequest)
+      validate_send_fields!(req)
 
       deliver(send_push_path, req.message)
     end
 
     def send_sms(req)
       validate_request!(req, SendSMSRequest)
+      validate_send_fields!(req)
 
       deliver(send_sms_path, req.message)
     end
 
     def send_whatsapp(req)
       validate_request!(req, SendWhatsAppRequest)
+      validate_send_fields!(req)
 
       deliver(send_whatsapp_path, req.message)
     end
 
     def send_inbox_message(req)
       validate_request!(req, SendInboxMessageRequest)
+      validate_send_fields!(req)
 
       deliver(send_inbox_message_path, req.message)
     end
 
     def send_in_app(req)
       validate_request!(req, SendInAppRequest)
+      validate_send_fields!(req)
 
       deliver(send_in_app_path, req.message)
     end
@@ -93,6 +116,8 @@ module Customerio
 
     def create_import(req)
       validate_request!(req, CreateImportRequest)
+      name = hash_value(req.message, :name)
+      raise ArgumentError, "name must be a non-empty string" if name.nil? || (name.respond_to?(:empty?) && name.empty?)
 
       deliver(imports_path, { import: req.message })
     end
@@ -1718,21 +1743,24 @@ module Customerio
     # Storage as a collection source, to load files from. source is a Hash,
     # sent as given:
     #   :name        - a name for the source; a non-empty String, required
-    #   :provider    - "s3", "gcs" or "azure"
+    #   :provider    - "s3", "gcs" or "azure"; required
     #   :bucket      - the S3 or Cloud Storage bucket (not for "azure")
     #   :prefix      - a folder in the bucket; only files under it are read
     #   :region      - the bucket's AWS region, like "us-east-1" ("s3" only)
     #   :credentials - a Hash: :access_key_id and :secret_access_key for
     #                  "s3", :service_account_key (the JSON key file, as a
     #                  String) for "gcs", :sas_url (a container SAS URL that
-    #                  grants read and list) for "azure"
+    #                  grants read and list) for "azure"; required
     #
     # Before saving the source, the API lists the bucket and reads the first
     # file under :prefix, and answers 422 when it can't. Returns the parsed
-    # response, `{ "source" => {...} }`, without the credentials.
+    # response, `{ "source" => {...} }`, without the credentials. A missing
+    # name or provider, or missing or empty credentials, raise ArgumentError
+    # with the API's own message before anything is sent.
     def create_collection_source(source)
       validate_hash!(source, "source")
       validate_non_empty_string!(source.fetch(:name) { source["name"] }, "name")
+      validate_collection_source_credentials!(source)
 
       deliver(collections_path("sources"), source)
     end
@@ -2288,12 +2316,17 @@ module Customerio
     # moment after this returns. The API answers 400, raised as
     # InvalidResponse, for a malformed request, like a missing required field
     # or a `cio_`-prefixed :internal, and 404 for a person who doesn't exist.
-    # A request or identifiers that aren't a Hash, or a missing
-    # notification_type, raise ArgumentError before anything is sent.
+    # A request or identifiers that aren't a Hash, a missing
+    # notification_type, or missing or empty attributes or content_state,
+    # raise ArgumentError before anything is sent.
     def start_live_notification(request)
       validate_hash!(request, "request")
       validate_hash!(hash_value(request, :identifiers), "identifiers")
       validate_non_empty_string!(hash_value(request, :notification_type), "notification_type")
+      %i[attributes content_state].each do |field|
+        value = hash_value(request, field)
+        raise ArgumentError, "#{field} is required to start a live notification" if value.nil? || value == {}
+      end
 
       deliver(live_notifications_path("start"), request)
     end
@@ -2478,6 +2511,27 @@ module Customerio
     def validate_hash_array!(value, name)
       valid = value.is_a?(Array) && !value.empty? && value.all?(Hash)
       raise ArgumentError, "#{name} must be a non-empty array of hashes" unless valid
+    end
+
+    # Raises the API's own error when a push, SMS, WhatsApp, inbox or in-app
+    # send leaves out one of the request's REQUIRED_FIELDS.
+    def validate_send_fields!(req)
+      req.class::REQUIRED_FIELDS.each do |field|
+        raise ArgumentError, SEND_FIELD_ERRORS.fetch(field) if hash_value(req.message, field).nil?
+      end
+    end
+
+    # Raises the API's own error when a collection source leaves out its
+    # provider, or its credentials for a provider the API names.
+    def validate_collection_source_credentials!(source)
+      provider = hash_value(source, :provider).to_s.strip.downcase
+      raise ArgumentError, "provider must be s3, gcs or azure" if provider.empty?
+
+      credentials = hash_value(source, :credentials)
+      return unless credentials.nil? || credentials == {}
+
+      error = COLLECTION_SOURCE_CREDENTIAL_ERRORS[provider]
+      raise ArgumentError, error if error
     end
 
     # Checks a live notification update or end request before it is sent.
