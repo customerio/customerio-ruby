@@ -167,6 +167,19 @@ module Customerio
       @client.request_and_verify_response(:post, batch_path, batch: operations)
     end
 
+    # Sends one Track v2 operation: a change to a person, an object or a
+    # delivery, like identifying or deleting a person, tracking an event or
+    # relating a person to an object. `operation` is a non-empty Hash in the
+    # same shape as one item of #batch, such as
+    # `{ type: "person", identifiers: { id: "42" }, action: "identify", attributes: { plan: "premium" } }`,
+    # and is sent as given. The request must be smaller than 32 KB. Returns
+    # the response, like #batch.
+    def entity(operation)
+      raise ParamError, "operation must be a non-empty hash" unless operation.is_a?(Hash) && !operation.empty?
+
+      @client.request_and_verify_response(:post, entity_path, operation)
+    end
+
     # Adds people to a manual segment. `segment_id` is the segment's numeric id.
     # `ids` is a non-empty array of up to 1000 identifiers, all of the kind
     # `id_type` names: "id" (the API's default when `id_type` is nil), "email",
@@ -182,6 +195,29 @@ module Customerio
     # #add_customers_to_segment.
     def remove_customers_from_segment(segment_id, ids, id_type = nil)
       change_segment(segment_id, ids, id_type, "remove_customers")
+    end
+
+    # Looks up the region of the account these credentials belong to. Returns
+    # the parsed response, `{ "url" => ..., "region" => ..., "environment_id" => ... }`:
+    # `url` is the Track API URL to use ("https://track.customer.io" or
+    # "https://track-eu.customer.io"), `region` is "us" or "eu", and
+    # `environment_id` is the id of the workspace the credentials are for.
+    def get_account_region # rubocop:disable Naming/AccessorMethodName
+      JSON.parse(@client.request_and_verify_response(:get, account_region_path).body)
+    end
+
+    # Submits a form response on behalf of a person. `form_id` names the
+    # form; an id Customer.io doesn't recognize creates a new form connection.
+    # `data` is a non-empty Hash of form fields with String values, sent as
+    # given. It must hold one identifier, `id` or `email` (depending on the
+    # identifiers your workspace supports), or a field mapped to one; a
+    # person who doesn't exist yet is created. Returns the response; the API
+    # answers 204 No Content.
+    def submit_form(form_id, data = {})
+      raise ParamError, "form_id must be a non-empty string" if empty?(form_id)
+      raise ParamError, "data must be a non-empty hash" unless data.is_a?(Hash) && !data.empty?
+
+      @client.request_and_verify_response(:post, form_submit_path(form_id), data: data)
     end
 
     private
@@ -225,6 +261,18 @@ module Customerio
 
     def batch_path
       "/api/v2/batch"
+    end
+
+    def entity_path
+      "/api/v2/entity"
+    end
+
+    def account_region_path
+      "/api/v1/accounts/region"
+    end
+
+    def form_submit_path(form_id)
+      "/api/v1/forms/#{escape(form_id)}/submit"
     end
 
     def segment_path(segment_id, action)

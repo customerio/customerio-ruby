@@ -124,6 +124,26 @@ describe Customerio::UnifiedClient do
       Customerio::UnifiedClient.new(public_key).identify(id: "user_123")
       expect(stub).to have_been_requested
     end
+
+    it "sends get_account_region, submit_form and entity on track_client with Bearer" do
+      region = stub_request(:get, "https://track.customer.io/api/v1/accounts/region")
+        .with(headers: bearer(us_key))
+        .to_return(status: 200, body: { url: "https://track.customer.io", region: "us", environment_id: 3 }.to_json)
+      form = stub_request(:post, "https://track.customer.io/api/v1/forms/contact_us/submit")
+        .with(headers: bearer(us_key), body: { data: { email: "a@example.com" } })
+        .to_return(status: 204, body: "")
+      entity = stub_request(:post, "https://track.customer.io/api/v2/entity")
+        .with(headers: bearer(us_key), body: { type: "person", identifiers: { id: "user_123" }, action: "identify" })
+        .to_return(status: 200, body: "{}")
+
+      expect(client.track_client.get_account_region["region"]).to eq("us")
+      client.track_client.submit_form("contact_us", { email: "a@example.com" })
+      client.track_client.entity(type: "person", identifiers: { id: "user_123" }, action: "identify")
+
+      expect(region).to have_been_requested
+      expect(form).to have_been_requested
+      expect(entity).to have_been_requested
+    end
   end
 
   describe "transactional" do

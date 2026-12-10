@@ -393,6 +393,36 @@ $customerio.batch([
 
 See the [Track v2 API docs](https://customer.io/docs/api/track/#tag/Track-v2/operation/batch) for the full list of supported actions and fields.
 
+To send a single operation, pass it to `entity`. It takes the same shape as one item of a batch, and the request must be smaller than 32KB.
+
+```ruby
+$customerio.entity(
+  type: "person",
+  identifiers: { id: "42" },
+  action: "identify",
+  attributes: { first_name: "Jane", plan: "premium" },
+)
+```
+
+### Find your account region
+
+`get_account_region` returns the region of the account your credentials belong to, as `{ "url" => ..., "region" => ..., "environment_id" => ... }`: `url` is the Track API URL to use (`https://track.customer.io` or `https://track-eu.customer.io`), `region` is `"us"` or `"eu"`, and `environment_id` is the id of the workspace the credentials are for.
+
+```ruby
+region = $customerio.get_account_region
+puts region["region"], region["url"]
+```
+
+### Submit a form
+
+`submit_form(form_id, data)` submits a form response on behalf of a person. `data` holds the form fields, with String values, and must include one identifier, `id` or `email` (depending on the identifiers your workspace supports). A person who doesn't exist yet is created. If Customer.io doesn't recognize the `form_id`, it creates a new form connection, found on the *Connections* tab of the *Integrations* page. The API answers 204 No Content.
+
+```ruby
+$customerio.submit_form("contact_us", { email: "person@example.com", first_name: "Jane" })
+```
+
+With the one-key client, `entity`, `get_account_region` and `submit_form` are on `cio.track_client`.
+
 ### Send Transactional Messages
 
 To use the Customer.io [Transactional API](https://customer.io/docs/transactional-api), create an instance of the API client using an [app key](https://customer.io/docs/managing-credentials#app-api-keys) and create a request object of your message type.

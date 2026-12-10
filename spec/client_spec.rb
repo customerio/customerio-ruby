@@ -989,6 +989,60 @@ describe Customerio::Client do
     end
   end
 
+  describe "#entity" do
+    it "sends one operation to the v2 entity API as given and returns the response" do
+      operation = {
+        type: "person",
+        identifiers: { id: "42" },
+        action: "identify",
+        attributes: { first_name: "Jane", plan: "premium" }
+      }
+
+      stub = stub_request(:post, api_uri('/api/v2/entity')).
+        with(body: json(operation), headers: request_headers).
+        to_return(status: 200, body: "{}", headers: {})
+
+      response = client.entity(operation)
+
+      expect(stub).to have_been_requested
+      expect(response.code).to eq("200")
+    end
+
+    it "sends object and string-keyed operations unchanged" do
+      operation = {
+        "type" => "object",
+        "identifiers" => { "object_type_id" => "1", "object_id" => "acme" },
+        "action" => "identify",
+        "attributes" => { "name" => "Acme Corp" }
+      }
+
+      stub = stub_request(:post, api_uri('/api/v2/entity')).
+        with(body: json(operation)).
+        to_return(status: 200, body: "", headers: {})
+
+      client.entity(operation)
+
+      expect(stub).to have_been_requested
+    end
+
+    it "requires a non-empty hash" do
+      [nil, {}, [], [{ type: "person" }], "identify"].each do |operation|
+        expect { client.entity(operation) }.to raise_error(Customerio::Client::ParamError, "operation must be a non-empty hash")
+      end
+
+      expect(a_request(:any, /track.customer.io/)).not_to have_been_made
+    end
+
+    it "raises an error on non-2xx response" do
+      stub_request(:post, api_uri('/api/v2/entity')).
+        to_return(status: 400, body: '{"errors":[{"reason":"required","field":"identifiers"}]}', headers: {})
+
+      expect { client.entity(type: "person", action: "identify") }.to(
+        raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("400") }
+      )
+    end
+  end
+
   describe "#add_customers_to_segment" do
     it "sends a POST request to the segment's add_customers API" do
       stub = stub_request(:post, api_uri('/api/v1/segments/4/add_customers')).
@@ -1065,6 +1119,104 @@ describe Customerio::Client do
       }.to raise_error(Customerio::Client::ParamError, "ids must be a non-empty array")
 
       expect(a_request(:any, /track.customer.io/)).not_to have_been_made
+    end
+  end
+
+  describe "#get_account_region" do
+    let(:region_body) { { url: "https://track.customer.io", region: "us", environment_id: 3 } }
+
+    it "sends a GET request to the account region API and returns the parsed response" do
+      stub = stub_request(:get, api_uri('/api/v1/accounts/region')).
+        with(headers: { 'Authorization': request_headers[:Authorization] }).
+        to_return(status: 200, body: region_body.to_json, headers: {})
+
+      expect(client.get_account_region).to eq(JSON.parse(region_body.to_json))
+      expect(stub).to have_been_requested
+    end
+
+    it "sends no body and no Content-Type" do
+      stub_request(:get, api_uri('/api/v1/accounts/region')).
+        to_return(status: 200, body: region_body.to_json, headers: {})
+
+      client.get_account_region
+
+      expect(
+        a_request(:get, api_uri('/api/v1/accounts/region')).with { |request|
+          request.body.nil? && !request.headers.key?("Content-Type")
+        }
+      ).to have_been_made
+    end
+
+    it "uses the client's region" do
+      stub = stub_request(:get, "https://track-eu.customer.io/api/v1/accounts/region").
+        to_return(status: 200, body: region_body.merge(url: "https://track-eu.customer.io", region: "eu").to_json, headers: {})
+
+      eu = Customerio::Client.new(site_id, api_key, region: Customerio::Regions::EU)
+      expect(eu.get_account_region["region"]).to eq("eu")
+      expect(stub).to have_been_requested
+    end
+
+    it "raises an error on non-2xx response" do
+      stub_request(:get, api_uri('/api/v1/accounts/region')).
+        to_return(status: 401, body: "Unauthorized", headers: {})
+
+      expect { client.get_account_region }.to(
+        raise_error(Customerio::InvalidResponse) { |error|
+          expect(error.code).to eq("401")
+          expect(error.message).to eq("Unauthorized")
+        }
+      )
+    end
+  end
+
+  describe "#submit_form" do
+    let(:data) { { email: "person@example.com", first_name: "Jane" } }
+
+    it "sends a POST request with the form fields under data" do
+      stub = stub_request(:post, api_uri('/api/v1/forms/contact_us/submit')).
+        with(body: json({ data: data }), headers: request_headers).
+        to_return(status: 204, body: "", headers: {})
+
+      response = client.submit_form("contact_us", data)
+
+      expect(stub).to have_been_requested
+      expect(response.code).to eq("204")
+    end
+
+    it "escapes the form id" do
+      stub = stub_request(:post, api_uri('/api/v1/forms/a%2Fb%20c/submit')).
+        with(body: json({ data: { "id" => "42" } })).
+        to_return(status: 204, body: "", headers: {})
+
+      client.submit_form("a/b c", { "id" => "42" })
+
+      expect(stub).to have_been_requested
+    end
+
+    it "requires a form_id and a non-empty hash of data" do
+      [nil, "", " "].each do |form_id|
+        expect {
+          client.submit_form(form_id, data)
+        }.to raise_error(Customerio::Client::ParamError, "form_id must be a non-empty string")
+      end
+
+      [nil, {}, [], "email=person@example.com"].each do |bad|
+        expect {
+          client.submit_form("contact_us", bad)
+        }.to raise_error(Customerio::Client::ParamError, "data must be a non-empty hash")
+      end
+
+      expect { client.submit_form("contact_us") }.to raise_error(Customerio::Client::ParamError, "data must be a non-empty hash")
+      expect(a_request(:any, /track.customer.io/)).not_to have_been_made
+    end
+
+    it "raises an error on non-2xx response" do
+      stub_request(:post, api_uri('/api/v1/forms/contact_us/submit')).
+        to_return(status: 400, body: '{"meta":{"error":"missing identifier form field"}}', headers: {})
+
+      expect { client.submit_form("contact_us", { first_name: "Jane" }) }.to(
+        raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("400") }
+      )
     end
   end
 end
