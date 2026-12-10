@@ -159,6 +159,21 @@ describe Customerio::UnifiedClient do
       expect(form).to have_been_requested
       expect(entity).to have_been_requested
     end
+
+    it "sends unsubscribe to the Track API host root with Bearer" do
+      stub = stub_request(:post, "https://track.customer.io/unsubscribe/RPILAgUBcRhIBqSfeiIwdIYJKxTY")
+        .with(headers: bearer(us_key), body: { unsubscribe: true })
+        .to_return(status: 200, body: "{}")
+      resubscribe = stub_request(:post, "https://track.customer.io/unsubscribe/RPILAgUBcRhIBqSfeiIwdIYJKxTY")
+        .with(headers: bearer(us_key), body: { unsubscribe: false })
+        .to_return(status: 200, body: "{}")
+
+      client.unsubscribe("RPILAgUBcRhIBqSfeiIwdIYJKxTY")
+      client.unsubscribe("RPILAgUBcRhIBqSfeiIwdIYJKxTY", false)
+
+      expect(stub).to have_been_requested
+      expect(resubscribe).to have_been_requested
+    end
   end
 
   describe "transactional" do

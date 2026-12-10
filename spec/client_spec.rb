@@ -1267,4 +1267,57 @@ describe Customerio::Client do
       )
     end
   end
+
+  describe "#unsubscribe" do
+    it "sends a POST to /unsubscribe/{delivery_id} at the host root with unsubscribe true by default" do
+      stub = stub_request(:post, api_uri('/unsubscribe/RPILAgUBcRhIBqSfeiIwdIYJKxTY')).
+        with(body: json({ unsubscribe: true }), headers: request_headers).
+        to_return(status: 200, body: "{}", headers: {})
+
+      response = client.unsubscribe("RPILAgUBcRhIBqSfeiIwdIYJKxTY")
+
+      expect(stub).to have_been_requested
+      expect(response.code).to eq("200")
+    end
+
+    it "sends unsubscribe false when asked" do
+      stub = stub_request(:post, api_uri('/unsubscribe/RPILAgUBcRhIBqSfeiIwdIYJKxTY')).
+        with(body: json({ unsubscribe: false })).
+        to_return(status: 200, body: "{}", headers: {})
+
+      client.unsubscribe("RPILAgUBcRhIBqSfeiIwdIYJKxTY", false)
+
+      expect(stub).to have_been_requested
+    end
+
+    it "escapes the delivery id and uses the client's region" do
+      stub = stub_request(:post, "https://track-eu.customer.io/unsubscribe/RPILAgUBcRillFPDbQQ%3D").
+        with(body: json({ unsubscribe: true })).
+        to_return(status: 200, body: "{}", headers: {})
+
+      eu = Customerio::Client.new(site_id, api_key, region: Customerio::Regions::EU)
+      eu.unsubscribe("RPILAgUBcRillFPDbQQ=")
+
+      expect(stub).to have_been_requested
+    end
+
+    it "requires a delivery_id" do
+      [nil, "", " "].each do |delivery_id|
+        expect {
+          client.unsubscribe(delivery_id)
+        }.to raise_error(Customerio::Client::ParamError, "delivery_id must be a non-empty string")
+      end
+
+      expect(a_request(:any, /track.customer.io/)).not_to have_been_made
+    end
+
+    it "raises an error on non-2xx response" do
+      stub_request(:post, api_uri('/unsubscribe/unknown')).
+        to_return(status: 400, body: "", headers: {})
+
+      expect { client.unsubscribe("unknown") }.to(
+        raise_error(Customerio::InvalidResponse) { |error| expect(error.code).to eq("400") }
+      )
+    end
+  end
 end

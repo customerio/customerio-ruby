@@ -224,6 +224,20 @@ module Customerio
       @client.request_and_verify_response(:post, form_submit_path(form_id), data: data)
     end
 
+    # Unsubscribes the person a delivery went to, for a custom unsubscribe
+    # page: sets their `unsubscribed` attribute to true and attributes the
+    # unsubscribe to that delivery. Pass `unsubscribe` false to set it back to
+    # false. `delivery_id` is the delivery's id (the `CIO-Delivery-ID`).
+    # The request goes to the Track API host root, `/unsubscribe/{delivery_id}`,
+    # not under `/api/v1`; this endpoint doesn't need credentials. Returns the
+    # response; the API answers 200 with an empty JSON object, and 400 for a
+    # delivery id it doesn't recognize.
+    def unsubscribe(delivery_id, unsubscribe = true) # rubocop:disable Style/OptionalBooleanParameter
+      raise ParamError, "delivery_id must be a non-empty string" if empty?(delivery_id)
+
+      @client.request_and_verify_response(:post, unsubscribe_path(delivery_id), unsubscribe: unsubscribe)
+    end
+
     private
 
     def escape(val)
@@ -277,6 +291,10 @@ module Customerio
 
     def form_submit_path(form_id)
       "/api/v1/forms/#{escape(form_id)}/submit"
+    end
+
+    def unsubscribe_path(delivery_id)
+      "/unsubscribe/#{escape(delivery_id)}"
     end
 
     def segment_path(segment_id, action)
