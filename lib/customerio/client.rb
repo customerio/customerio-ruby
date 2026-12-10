@@ -68,11 +68,13 @@ module Customerio
       @client.request_and_verify_response(:post, unsuppress_path(customer_id))
     end
 
-    def track(customer_id, event_name, attributes = {}, id: nil, timestamp: nil)
+    # Sends an event for a person. `event_type` (optional) is sent as the event's `type`:
+    # "page", "screen" or "event". Without it, the API records an "event".
+    def track(customer_id, event_name, attributes = {}, id: nil, timestamp: nil, event_type: nil) # rubocop:disable Metrics/ParameterLists
       raise ParamError, "customer_id must be a non-empty string" if empty?(customer_id)
       raise ParamError, "event_name must be a non-empty string" if empty?(event_name)
 
-      create_customer_event(customer_id, event_name, attributes, id: id, timestamp: timestamp)
+      create_customer_event(customer_id, event_name, attributes, id: id, timestamp: timestamp, event_type: event_type)
     end
 
     def pageview(customer_id, page, attributes = {})
@@ -82,10 +84,12 @@ module Customerio
       create_pageview_event(customer_id, page, attributes)
     end
 
-    def track_anonymous(anonymous_id, event_name, attributes = {}, id: nil, timestamp: nil)
+    # Sends an event without a person. `event_type` (optional) is sent as the event's `type`:
+    # "page", "screen" or "event". Without it, the API records an "event".
+    def track_anonymous(anonymous_id, event_name, attributes = {}, id: nil, timestamp: nil, event_type: nil) # rubocop:disable Metrics/ParameterLists
       raise ParamError, "event_name must be a non-empty string" if empty?(event_name)
 
-      create_anonymous_event(anonymous_id, event_name, attributes, id: id, timestamp: timestamp)
+      create_anonymous_event(anonymous_id, event_name, attributes, id: id, timestamp: timestamp, event_type: event_type)
     end
 
     def add_device(customer_id, device_id, platform, data = {})
@@ -318,21 +322,23 @@ module Customerio
       @client.request_and_verify_response(:post, path, ids: ids)
     end
 
-    def create_customer_event(customer_id, event_name, attributes = {}, id: nil, timestamp: nil)
+    def create_customer_event(customer_id, event_name, attributes = {}, id: nil, timestamp: nil, event_type: nil) # rubocop:disable Metrics/ParameterLists
       create_event(
         url: "#{customer_path(customer_id)}/events",
         event_name: event_name,
+        event_type: event_type,
         attributes: attributes,
         id: id,
         timestamp: timestamp
       )
     end
 
-    def create_anonymous_event(anonymous_id, event_name, attributes = {}, id: nil, timestamp: nil)
+    def create_anonymous_event(anonymous_id, event_name, attributes = {}, id: nil, timestamp: nil, event_type: nil) # rubocop:disable Metrics/ParameterLists
       create_event(
         url: "/api/v1/events",
         event_name: event_name,
         anonymous_id: anonymous_id,
+        event_type: event_type,
         attributes: attributes,
         id: id,
         timestamp: timestamp

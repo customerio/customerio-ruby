@@ -269,6 +269,16 @@ $customerio.track(5, "purchase", { :type => "socks" }, timestamp: 1561231234)
 $customerio.track(5, "purchase", { :type => "socks" }, id: "01BX5ZZKBKACTAV9WEVGEMMVRY", timestamp: 1561231234)
 ```
 
+#### Event types
+
+Every event has a type: `page` for a website page view, `screen` for a mobile app screen view, or `event` for anything else. `track` and `track_anonymous` send an `event` unless you pass the optional `event_type` keyword argument. For `page` and `screen` events, `name` is the page or screen the person viewed. `event_type` is sent as the event's `type` and is separate from a `type` key in the attributes:
+
+```ruby
+$customerio.track(5, "/pricing", { :plan => "pro" }, event_type: "page")
+
+$customerio.track_anonymous("anon-id", "Home", {}, event_type: "screen")
+```
+
 ### Tracking anonymous events
 
 You can also send anonymous events, for situations where you don't yet have a customer record yet. An anonymous event requires an `anonymous_id` representing the unknown person and an event `name`. When you identify a person, you can set their `anonymous_id` attribute. If [event merging](https://customer.io/docs/anonymous-events/#turn-on-merging) is turned on in your workspace, and the attribute matches the `anonymous_id` in one or more events that were logged within the last 30 days, we associate those events with the person.
