@@ -92,6 +92,11 @@ module Customerio
       guard(:track) { track_client.pageview(customer_id, page, attributes) }
     end
 
+    # Unsubscribes the person a delivery went to, as Client#unsubscribe.
+    def unsubscribe(delivery_id, unsubscribe = true) # rubocop:disable Style/OptionalBooleanParameter
+      guard(:track) { track_client.unsubscribe(delivery_id, unsubscribe) }
+    end
+
     def send_email(req)
       guard(:transactional) { api_client.send_email(req) }
     end

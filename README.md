@@ -66,7 +66,7 @@ cio.send_email(Customerio::SendEmailRequest.new(
 
 A `pk_` or `sk_` key belongs to one region, so passing `Customerio::Regions::US` or `Customerio::Regions::EU` when it disagrees with the key raises `ArgumentError`. A custom `Customerio::Regions::Region` is used as given. Every URL (`track_url`, `api_url` and a custom region's) must start with `https://`. Legacy App API keys also work here for transactional calls; they default to `Customerio::Regions::US` unless you pass `region:`. Tracking calls on Pipelines workspaces need a source-bound `pk_` or `sk_` key.
 
-`identify`, `track`, `track_anonymous`, `pageview`, the `send_*` methods and `trigger_broadcast` are on the client directly. The rest of the Track and App API are on `cio.track_client` and `cio.api_client`.
+`identify`, `track`, `track_anonymous`, `pageview`, `unsubscribe`, the `send_*` methods and `trigger_broadcast` are on the client directly. The rest of the Track and App API are on `cio.track_client` and `cio.api_client`.
 
 If the key can't do what you asked, the call raises `Customerio::KeyCapabilityError`. A public key (`pk_…`) raises it before any request when you send a transactional message or trigger a broadcast. A 401 or 403 from the server is re-raised as a `KeyCapabilityError` too, with the original error as `cause`.
 
@@ -362,6 +362,18 @@ Start tracking events and identifies again for a previously suppressed customer.
 ```ruby
 $customerio.unsuppress(5)
 ```
+
+### Unsubscribe a person from a delivery
+
+If you host your own unsubscribe page, `unsubscribe` sets the `unsubscribed` attribute of the person a delivery went to and attributes the unsubscribe to that delivery. Pass the delivery's id (the `CIO-Delivery-ID`); pass `false` as the second argument to set the attribute back to `false`. The request goes to `/unsubscribe/{delivery_id}` at the Track API host root and doesn't need credentials.
+
+```ruby
+$customerio.unsubscribe("RPILAgUBcRhIBqSfeiIwdIYJKxTY")
+
+$customerio.unsubscribe("RPILAgUBcRhIBqSfeiIwdIYJKxTY", false)
+```
+
+This sets the global `unsubscribed` attribute only. If you manage subscriptions with your own attributes, update those with `identify`.
 
 ### Add or remove people in a manual segment
 
