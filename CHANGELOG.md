@@ -1,5 +1,16 @@
 # Changelog
 
+## [6.13.0](https://github.com/customerio/customerio-ruby/compare/v6.12.0...v6.13.0) (2026-12-10)
+
+
+### Features
+
+* **customers:** list opted-out people ([#225](https://github.com/customerio/customerio-ruby/issues/225)) ([783455e](https://github.com/customerio/customerio-ruby/commit/783455eed1c63c00ce5d6b0e6c7a0981633013ee))
+* **imports:** send geoset_id and geoset_mode on create_import ([#228](https://github.com/customerio/customerio-ruby/issues/228)) ([b82a4e4](https://github.com/customerio/customerio-ruby/commit/b82a4e4c702a0f5dca19fdaffc2fb66eb906c311))
+* **newsletters:** trigger a repeatable send and cancel its triggers ([#230](https://github.com/customerio/customerio-ruby/issues/230)) ([0061e17](https://github.com/customerio/customerio-ruby/commit/0061e17d826fc7a7c368bbb5fbecedfa10642048))
+* **track:** add account region, form submit and v2 entity calls ([#226](https://github.com/customerio/customerio-ruby/issues/226)) ([531cbd8](https://github.com/customerio/customerio-ruby/commit/531cbd8dc517a60e077e009c81fff2ba1ed839f2))
+* **track:** send an event type from track and track_anonymous ([#229](https://github.com/customerio/customerio-ruby/issues/229)) ([f608396](https://github.com/customerio/customerio-ruby/commit/f60839615f23248c85cd9cec71203136d42360d4))
+
 ## [6.12.0](https://github.com/customerio/customerio-ruby/compare/v6.11.0...v6.12.0) (2026-12-08)
 
 
