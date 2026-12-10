@@ -6102,6 +6102,190 @@ describe Customerio::APIClient do
         )
       end
     end
+
+    describe "#trigger_newsletter" do
+      let(:trigger_response) { { id: 3 } }
+
+      it "sends a POST request with the message to the triggers path" do
+        req = Customerio::TriggerNewsletterRequest.new(
+          newsletter_id: 5,
+          ids: ["id1", "id4"],
+          id_ignore_missing: true,
+          data: { headline: "Roadrunner spotted" },
+        )
+
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/triggers'))
+          .with(headers: request_headers, body: json(ids: ["id1", "id4"], id_ignore_missing: true, data: { headline: "Roadrunner spotted" }))
+          .to_return(status: 200, body: trigger_response.to_json, headers: {})
+
+        expect(client.trigger_newsletter(req)).to eq({ "id" => 3 })
+        expect(stub).to have_been_requested
+      end
+
+      it "sends {} for the repeatable send's own audience" do
+        req = Customerio::TriggerNewsletterRequest.new(newsletter_id: 5)
+
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/triggers'))
+          .with(headers: request_headers, body: "{}")
+          .to_return(status: 200, body: trigger_response.to_json, headers: {})
+
+        client.trigger_newsletter(req)
+
+        expect(req.message).to eq({})
+        expect(stub).to have_been_requested
+      end
+
+      it "sends every field at the top level, as given" do
+        opts = {
+          recipients: { and: [{ segment: { id: 3 } }] },
+          filter: { device_attribute: { field: "id", operator: "exists" } },
+          data: { date: 1511315635 },
+          scheduled_at: 1796128200,
+          expires_after: 3600,
+          rate_limit: { rate: 1000, period: "hour", spread: false },
+          id_ignore_missing: false,
+          email_ignore_missing: true,
+          email_add_duplicates: false,
+          phone_ignore_missing: true,
+          phone_add_duplicates: true,
+        }
+        req = Customerio::TriggerNewsletterRequest.new(opts.merge(newsletter_id: 5))
+
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/triggers'))
+          .with(body: json(opts))
+          .to_return(status: 200, body: trigger_response.to_json, headers: {})
+
+        client.trigger_newsletter(req)
+
+        expect(req.message).to eq(opts)
+        expect(stub).to have_been_requested
+      end
+
+      it "accepts each audience field on its own" do
+        audiences = {
+          recipients: { segment: { id: 3 } },
+          ids: ["id1"],
+          emails: ["recipient1@example.com"],
+          phones: ["+12065550101"],
+          per_user_data: [{ id: "id1", data: { voucher_code: "FESwYm" } }],
+          data_file_url: "https://myFile.example.com",
+        }
+
+        audiences.each do |field, value|
+          req = Customerio::TriggerNewsletterRequest.new(newsletter_id: 5, field => value)
+          expect(req.message).to eq({ field => value })
+        end
+      end
+
+      it "raises an error when more than one audience field is given" do
+        expect {
+          Customerio::TriggerNewsletterRequest.new(newsletter_id: 5, ids: ["id1"], phones: ["+12065550101"])
+        }.to raise_error(ArgumentError, "only one of recipients, ids, emails, phones, per_user_data, data_file_url can be present")
+      end
+
+      it "raises an error for a field it doesn't send, rather than dropping it" do
+        [{ send_to_everyone: true }, { id: ["id1"] }, { "ids" => ["id1"] }].each do |extra|
+          expect {
+            Customerio::TriggerNewsletterRequest.new({ newsletter_id: 5 }.merge(extra))
+          }.to raise_error(ArgumentError, "unknown field #{extra.keys.first.inspect} for TriggerNewsletterRequest")
+        end
+      end
+
+      it "raises an error when newsletter_id is missing or not an integer" do
+        expect {
+          Customerio::TriggerNewsletterRequest.new(ids: ["id1"])
+        }.to raise_error(ArgumentError, "newsletter_id is required")
+
+        [nil, "5", 5.0].each do |newsletter_id|
+          expect {
+            Customerio::TriggerNewsletterRequest.new(newsletter_id: newsletter_id)
+          }.to raise_error(ArgumentError, "newsletter_id must be an integer")
+        end
+      end
+
+      it "raises an error when request is not a TriggerNewsletterRequest" do
+        [nil, { newsletter_id: 5 }, Customerio::TriggerBroadcastRequest.new(broadcast_id: 5)].each do |req|
+          expect {
+            client.trigger_newsletter(req)
+          }.to raise_error(ArgumentError, "request must be an instance of Customerio::TriggerNewsletterRequest")
+        end
+      end
+
+      it "raises the API's reason for a 400" do
+        err_json = { errors: [{ detail: "newsletter is not an active API-triggered newsletter", status: "400" }] }.to_json
+
+        stub_request(:post, api_uri('/v1/newsletters/5/triggers'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.trigger_newsletter(Customerio::TriggerNewsletterRequest.new(newsletter_id: 5)) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("newsletter is not an active API-triggered newsletter")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+
+      it "handles rate limiting (429)" do
+        err_json = { errors: [{ detail: "rate limited to 1 requests per 10s", status: "429" }] }.to_json
+
+        stub_request(:post, api_uri('/v1/newsletters/5/triggers'))
+          .to_return(status: 429, body: err_json, headers: { "Retry-After" => "10" })
+
+        expect { client.trigger_newsletter(Customerio::TriggerNewsletterRequest.new(newsletter_id: 5)) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq(err_json)
+            expect(error.code).to eq("429")
+          }
+        )
+      end
+    end
+
+    describe "#cancel_newsletter_trigger" do
+      let(:cancel_body) { { id: 12, cancelled_at: 1796041200 } }
+
+      it "sends a POST request with no body to the cancel path" do
+        stub = stub_request(:post, api_uri('/v1/newsletters/3/triggers/12/cancel'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: cancel_body.to_json, headers: {})
+
+        expect(client.cancel_newsletter_trigger(3, 12)).to eq({ "id" => 12, "cancelled_at" => 1796041200 })
+        expect(client.cancel_newsletter_trigger("3", "12")).to eq({ "id" => 12, "cancelled_at" => 1796041200 })
+        expect(stub).to have_been_requested.twice
+        expect(
+          a_request(:post, api_uri('/v1/newsletters/3/triggers/12/cancel')).with { |request|
+            request.body.to_s.empty? && request.headers["Content-Type"] != "application/json"
+          }
+        ).to have_been_made.twice
+      end
+
+      it "raises an error when an id is not a whole number" do
+        [nil, "", "abc", "3/../1", 1.5, -3].each do |newsletter_id|
+          expect {
+            client.cancel_newsletter_trigger(newsletter_id, 12)
+          }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+        end
+
+        [nil, "", "abc", "12/../1", 1.5, -12].each do |trigger_id|
+          expect {
+            client.cancel_newsletter_trigger(3, trigger_id)
+          }.to raise_error(ArgumentError, "trigger_id must be a whole number")
+        end
+      end
+
+      it "handles an unknown trigger (404) and a finished one (409)" do
+        { 404 => "not found", 409 => "conflict" }.each do |status, body|
+          stub_request(:post, api_uri('/v1/newsletters/3/triggers/12/cancel'))
+            .to_return(status: status, body: body, headers: {})
+
+          expect { client.cancel_newsletter_trigger(3, 12) }.to(
+            raise_error(Customerio::InvalidResponse) { |error|
+              expect(error.message).to eq(body)
+              expect(error.code).to eq(status.to_s)
+            }
+          )
+        end
+      end
+    end
   end
 
   context "collections" do

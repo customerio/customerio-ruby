@@ -1442,6 +1442,39 @@ module Customerio
       deliver(newsletters_path(newsletter_id, "schedule"), data)
     end
 
+    # Triggers a repeatable send (a "newsletter" in the API), with a
+    # TriggerNewsletterRequest: its numeric newsletter_id, at most one audience
+    # field and optional data for liquid. It sends to real people, now or at
+    # :scheduled_at. The API answers 400 when the repeatable send is not
+    # active or is paused, 404 when it does not exist, 422 for a validation
+    # error or a repeatable send on the Daily ramp rate limit, and 429 when
+    # the workspace sent a trigger request in the last 10 seconds (shared with
+    # broadcast triggers) or the repeatable send has 5 unfinished triggers.
+    # Returns the parsed response, `{ "id" => ... }`, the trigger id that
+    # #cancel_newsletter_trigger takes.
+    def trigger_newsletter(req)
+      validate_request!(req, TriggerNewsletterRequest)
+
+      deliver(newsletters_path(req.newsletter_id, "triggers"), req.message)
+    end
+
+    # Cancels a trigger of a repeatable send (a "newsletter" in the API), by
+    # the repeatable send's numeric id and the trigger id #trigger_newsletter
+    # returned. A trigger that has not started never sends; one that is
+    # sending with a rate limit stops at its next batch. Canceling a trigger
+    # that is already canceled succeeds and returns the time of the first
+    # cancel. The API answers 404 when the trigger does not exist for this
+    # repeatable send, and 409 when it already ended or expired, or is sending
+    # without a rate limit. Returns the parsed response,
+    # `{ "id" => ..., "cancelled_at" => ... }`, cancelled_at a Unix timestamp
+    # in seconds.
+    def cancel_newsletter_trigger(newsletter_id, trigger_id)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+      validate_whole_number!(trigger_id, "trigger_id")
+
+      deliver(newsletters_path(newsletter_id, "triggers", trigger_id, "cancel"), nil, :post)
+    end
+
     # Lists the collections in the workspace: tables of data, like a product
     # catalog, that messages can use. Each collection has its numeric `id`,
     # `name`, `schema`, `rows` and `bytes`; its rows are read with

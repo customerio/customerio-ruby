@@ -1178,6 +1178,49 @@ rescue Customerio::InvalidResponse => e
 end
 ```
 
+### Trigger repeatable sends
+
+You can trigger a repeatable send (a "newsletter" in the API) and cancel its triggers using the `APIClient`. The repeatable send must be active: the API answers 400 when it is not, or when it is paused. A trigger sends to real people, so try it in a test workspace first.
+
+Create a `TriggerNewsletterRequest` with the repeatable send's numeric `newsletter_id` and pass it to `trigger_newsletter`. It returns `{ "id" => ... }`, the trigger id. Use at most one audience field:
+
+- `recipients`: a hash of conditions, like `{ and: [{ segment: { id: 3 } }] }`
+- `ids`, `emails` or `phones`: an array of up to 10,000 people who already exist (phone numbers match the `phone` attribute; include the country code)
+- `per_user_data`: an array of hashes, each with an `id`, `email` or `phone` key and a `data` key for that person's message
+- `data_file_url`: the URL of a JSON Lines file of such objects
+
+With none of them, the trigger goes to the people who match the conditions set on the repeatable send; the API refuses it when the repeatable send has no conditions. These options are sent as given:
+
+- `data`: a hash referenced in the message as `{{trigger.<property>}}`, up to 50KB by default
+- `scheduled_at`: a Unix timestamp in seconds. Omit it or pass `0` to send now. The API refuses a time more than 5 minutes in the past.
+- `expires_after`: a number of seconds, up to 30 days. Omit it or pass `0` to use the repeatable send's expiry.
+- `rate_limit`: a hash like `{ rate: 1000, period: "hour" }` with an optional `spread`. Omit it or pass `nil` to use the repeatable send's rate limit.
+- `filter`: conditions that keep only the people who also match them. It needs `recipients`, a non-empty list or `data_file_url`.
+- `id_ignore_missing`, `email_ignore_missing`, `phone_ignore_missing`: skip an identifier that matches no person instead of failing the trigger
+- `email_add_duplicates`, `phone_add_duplicates`: send to every person who holds an address or number instead of failing the trigger
+
+Any other key raises `ArgumentError`. A repeatable send on the **Daily ramp** rate limit refuses every trigger with a 422. By default the workspace can send 1 trigger request every 10 seconds, shared with broadcast triggers, and each repeatable send can have up to 5 unfinished triggers; past either limit the API answers 429.
+
+To cancel a trigger, pass the repeatable send's id and the trigger id to `cancel_newsletter_trigger(newsletter_id, trigger_id)`. It returns `{ "id" => ..., "cancelled_at" => ... }`. A trigger that has not started never sends, and one that is sending with a rate limit stops at its next batch. The API answers 409 when the trigger already ended or expired, or is sending without a rate limit.
+
+```ruby
+request = Customerio::TriggerNewsletterRequest.new(
+  newsletter_id: 3,
+  ids: ["id1", "id4"],
+  id_ignore_missing: true,
+  data: { headline: "Roadrunner spotted in Albuquerque!" },
+  scheduled_at: Time.now.to_i + 3600,
+)
+
+begin
+  trigger = client.trigger_newsletter(request)
+  canceled = client.cancel_newsletter_trigger(3, trigger["id"])
+  puts canceled["cancelled_at"]
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
 ### Read collections
 
 You can read your collections, tables of data like a product catalog that your messages can use, with the `APIClient`. A `collection_id` is the collection's numeric id, as an Integer or a String of digits. Source and write ids are Strings.
