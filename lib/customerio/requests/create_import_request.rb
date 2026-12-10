@@ -4,7 +4,9 @@ module Customerio
   class CreateImportRequest
     REQUIRED_FIELDS = %i[data_file_url type].freeze
 
-    OPTIONAL_FIELDS = %i[name identifier description people_to_process data_to_process object_type_id].freeze
+    OPTIONAL_FIELDS = %i[
+      name identifier description people_to_process data_to_process object_type_id geoset_id geoset_mode
+    ].freeze
 
     attr_reader :message
 

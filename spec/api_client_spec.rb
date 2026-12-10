@@ -939,6 +939,55 @@ describe Customerio::APIClient do
       )
     end
 
+    it "sends the geoset fields of a geoset import" do
+      req = Customerio::CreateImportRequest.new(
+        name: "Store geofences",
+        data_file_url: "https://example.com/stores.geojson",
+        type: "geoset",
+        geoset_id: "12",
+        geoset_mode: "replace",
+      )
+
+      expect(req.message).to eq(
+        name: "Store geofences",
+        data_file_url: "https://example.com/stores.geojson",
+        type: "geoset",
+        geoset_id: "12",
+        geoset_mode: "replace",
+      )
+
+      stub_request(:post, api_uri('/v1/imports'))
+        .with(
+          headers: request_headers,
+          body: {
+            import: {
+              name: "Store geofences",
+              data_file_url: "https://example.com/stores.geojson",
+              type: "geoset",
+              geoset_id: "12",
+              geoset_mode: "replace",
+            },
+          },
+        )
+        .to_return(status: 200, body: import_body.to_json, headers: {})
+
+      expect(client.create_import(req)).to eq(JSON.parse(import_body.to_json))
+    end
+
+    it "leaves geoset_mode out when it isn't set" do
+      req = Customerio::CreateImportRequest.new(
+        data_file_url: "https://example.com/stores.csv",
+        type: "geoset",
+        geoset_id: "12",
+      )
+
+      expect(req.message).to eq(
+        data_file_url: "https://example.com/stores.csv",
+        type: "geoset",
+        geoset_id: "12",
+      )
+    end
+
     it "raises an error when request is not a CreateImportRequest" do
       expect {
         client.create_import("not a request")
