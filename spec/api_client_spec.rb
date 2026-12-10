@@ -900,6 +900,51 @@ describe Customerio::APIClient do
       expect(client.create_import(req)).to eq(JSON.parse(import_body.to_json))
     end
 
+    it "raises the API's error without sending when name is missing or empty" do
+      [{}, { name: nil }, { name: "" }].each do |name|
+        req = Customerio::CreateImportRequest.new(
+          data_file_url: "https://example.com/devices.csv", type: "device", identifier: "id", **name,
+        )
+
+        expect {
+          client.create_import(req)
+        }.to raise_error(ArgumentError, "name must be a non-empty string")
+      end
+
+      expect(a_request(:any, api_uri('/v1/imports'))).not_to have_been_made
+    end
+
+    it "leaves a name that isn't a String to the API" do
+      req = Customerio::CreateImportRequest.new(
+        name: :push_tokens, data_file_url: "https://example.com/devices.csv", type: "device", identifier: "id",
+      )
+      stub = stub_request(:post, api_uri('/v1/imports'))
+        .with(body: '{"import":{"name":"push_tokens","data_file_url":"https://example.com/devices.csv","type":"device","identifier":"id"}}')
+        .to_return(status: 200, body: import_body.to_json, headers: {})
+
+      client.create_import(req)
+
+      expect(stub).to have_been_requested
+    end
+
+    it "sends an import with a name exactly as before" do
+      req = Customerio::CreateImportRequest.new(
+        name: "Push tokens",
+        data_file_url: "https://example.com/devices.csv",
+        type: "device",
+        identifier: "id",
+      )
+      body = '{"import":{"name":"Push tokens","data_file_url":"https://example.com/devices.csv","type":"device","identifier":"id"}}'
+
+      stub = stub_request(:post, api_uri('/v1/imports'))
+        .with(headers: request_headers, body: body)
+        .to_return(status: 200, body: import_body.to_json, headers: {})
+
+      client.create_import(req)
+
+      expect(stub).to have_been_requested
+    end
+
     it "raises an error when data_file_url is missing" do
       expect {
         Customerio::CreateImportRequest.new(name: "Push tokens", type: "device", identifier: "id")
@@ -1020,6 +1065,7 @@ describe Customerio::APIClient do
 
     it "keeps the raw body of a bad request (400) with an unknown shape" do
       req = Customerio::CreateImportRequest.new(
+        name: "People",
         data_file_url: "https://example.com/people.csv",
         type: "people",
       )
@@ -1040,6 +1086,7 @@ describe Customerio::APIClient do
 
     it "keeps the raw body of a bad request (400) that is not a JSON object with a known shape" do
       req = Customerio::CreateImportRequest.new(
+        name: "People",
         data_file_url: "https://example.com/people.csv",
         type: "people",
       )
@@ -1247,6 +1294,49 @@ describe Customerio::APIClient do
         .to_return(status: 200, body: { delivery_id: 1 }.to_json, headers: {})
 
       expect(client.send_in_app(req)).to eq({ "delivery_id" => 1 })
+    end
+  end
+
+  describe "required send fields" do
+    [
+      [Customerio::SendPushRequest, :send_push, '/v1/send/push', '{"identifiers":{"id":"c1"},"transactional_message_id":1}'],
+      [Customerio::SendSMSRequest, :send_sms, '/v1/send/sms', '{"identifiers":{"id":"c1"},"transactional_message_id":1,"attachments":{}}'],
+      [Customerio::SendWhatsAppRequest, :send_whatsapp, '/v1/send/whatsapp', '{"identifiers":{"id":"c1"},"transactional_message_id":1,"attachments":{}}'],
+      [Customerio::SendInboxMessageRequest, :send_inbox_message, '/v1/send/inbox_message', '{"identifiers":{"id":"c1"},"transactional_message_id":1}'],
+      [Customerio::SendInAppRequest, :send_in_app, '/v1/send/in_app', '{"identifiers":{"id":"c1"},"transactional_message_id":1}'],
+    ].each do |request_class, method, path, valid_body|
+      context "##{method}" do
+        it "raises the API's error without sending when transactional_message_id is missing" do
+          [{ identifiers: { id: "c1" } }, { identifiers: { id: "c1" }, transactional_message_id: nil }].each do |opts|
+            expect {
+              client.public_send(method, request_class.new(opts))
+            }.to raise_error(ArgumentError, 'Missing required field: "transactional_message_id"')
+          end
+
+          expect(a_request(:any, api_uri(path))).not_to have_been_made
+        end
+
+        it "raises the API's error without sending when identifiers is missing" do
+          [{ transactional_message_id: 1 }, { identifiers: nil, transactional_message_id: 1 }].each do |opts|
+            expect {
+              client.public_send(method, request_class.new(opts))
+            }.to raise_error(ArgumentError, 'Missing required field: "identifiers".')
+          end
+
+          expect(a_request(:any, api_uri(path))).not_to have_been_made
+        end
+
+        it "sends a request with both fields exactly as before" do
+          stub = stub_request(:post, api_uri(path))
+            .with(headers: request_headers, body: valid_body)
+            .to_return(status: 200, body: { delivery_id: 1 }.to_json, headers: {})
+
+          req = request_class.new(identifiers: { id: "c1" }, transactional_message_id: 1)
+
+          expect(client.public_send(method, req)).to eq({ "delivery_id" => 1 })
+          expect(stub).to have_been_requested
+        end
+      end
     end
   end
 
@@ -7067,6 +7157,50 @@ describe Customerio::APIClient do
         }.to raise_error(ArgumentError, "name must be a non-empty string")
       end
 
+      it "raises the API's error without sending when the provider is missing" do
+        [source.except(:provider), source.merge(provider: nil), source.merge(provider: ""), source.merge(provider: "  ")].each do |bad|
+          expect {
+            client.create_collection_source(bad)
+          }.to raise_error(ArgumentError, "provider must be s3, gcs or azure")
+        end
+
+        expect(a_request(:any, api_uri('/v1/collections/sources'))).not_to have_been_made
+      end
+
+      it "raises the API's error without sending when the credentials are missing or empty" do
+        {
+          "s3" => "an s3 source needs access_key_id and secret_access_key",
+          "S3" => "an s3 source needs access_key_id and secret_access_key",
+          "gcs" => "a gcs source needs service_account_key",
+          "azure" => "sas_url must be an https URL on blob.core.windows.net",
+        }.each do |provider, message|
+          [source.except(:credentials), source.merge(credentials: nil), source.merge(credentials: {})].each do |bad|
+            expect {
+              client.create_collection_source(bad.merge(provider: provider))
+            }.to raise_error(ArgumentError, message)
+          end
+        end
+
+        input = { "name" => "exports", "provider" => "gcs", "bucket" => "acme-exports" }
+        expect {
+          client.create_collection_source(input)
+        }.to raise_error(ArgumentError, "a gcs source needs service_account_key")
+
+        expect(a_request(:any, api_uri('/v1/collections/sources'))).not_to have_been_made
+      end
+
+      it "sends a source with a provider and credentials exactly as before" do
+        body = '{"name":"exports","provider":"s3","bucket":"acme-exports","prefix":"imports","region":"us-east-1",' \
+               '"credentials":{"access_key_id":"AKIDEXAMPLE","secret_access_key":"secret"}}'
+        stub = stub_request(:post, api_uri('/v1/collections/sources'))
+          .with(headers: request_headers, body: body)
+          .to_return(status: 200, body: { source: { id: "src_1" } }.to_json, headers: {})
+
+        client.create_collection_source(source)
+
+        expect(stub).to have_been_requested
+      end
+
       it "handles a bucket the API can't read (422)" do
         err_json = { errors: [{ detail: "can't read the bucket with these credentials", status: "422" }] }.to_json
         stub_request(:post, api_uri('/v1/collections/sources'))
@@ -8871,8 +9005,41 @@ describe Customerio::APIClient do
         expect(a_request(:any, /live_notifications/)).not_to have_been_made
       end
 
+      it "raises the API's error without sending when attributes or content_state is missing or empty" do
+        %i[attributes content_state].each do |field|
+          [request.except(field), request.merge(field => nil), request.merge(field => {})].each do |bad|
+            expect {
+              client.start_live_notification(bad)
+            }.to raise_error(ArgumentError, "#{field} is required to start a live notification")
+          end
+
+          expect {
+            client.start_live_notification(JSON.parse(json(request.except(field))))
+          }.to raise_error(ArgumentError, "#{field} is required to start a live notification")
+        end
+
+        expect(a_request(:any, /live_notifications/)).not_to have_been_made
+      end
+
+      it "sends a start with attributes and content_state exactly as before" do
+        body = '{"identifiers":{"id":"user_123"},"notification_type":"io.customer.livenotifications.segments",' \
+               '"attributes":{"header":"Order 1001"},"content_state":{"status":"Packed","segmentsTotal":4,"segmentsComplete":1},' \
+               '"platform":"ios","push_payload":{"alert":{"title":"Order 1001","body":"Your order is packed"}},' \
+               '"deep_link":"myapp://orders/1001","expiration":1700000000}'
+        stub = stub_request(:post, api_uri('/v1/live_notifications/start'))
+          .with(headers: request_headers, body: body)
+          .to_return(status: 200, body: instance_body.to_json, headers: {})
+
+        client.start_live_notification(request)
+
+        expect(stub).to have_been_requested
+      end
+
       it "leaves the other fields to the API" do
-        input = { identifiers: {}, notification_type: "io.customer.livenotifications.segments" }
+        input = {
+          identifiers: {}, notification_type: "io.customer.livenotifications.segments",
+          attributes: { header: "Order 1001" }, content_state: { status: "Packed" },
+        }
         stub = stub_request(:post, api_uri('/v1/live_notifications/start'))
           .with(body: json(input))
           .to_return(status: 200, body: instance_body.to_json, headers: {})
