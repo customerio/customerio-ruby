@@ -329,7 +329,7 @@ $customerio.delete_device(5, "my_device_token")
 
 ### Tracking delivery metrics
 
-Report delivery metrics using the `track_delivery_metric` method, which calls the `/api/v1/metrics` endpoint. This replaces the deprecated `/push/events` endpoint. The `delivery_id` is required. Valid metrics are: `opened`, `clicked`, `converted`, `delivered`, `bounced`, `deferred`, `dropped`, `spammed`.
+Report delivery metrics using the `track_delivery_metric` method, which calls the `/api/v1/metrics` endpoint. This replaces the deprecated `/push/events` endpoint (`track_push_notification_event`). The `delivery_id` is required. Valid metrics are: `opened`, `clicked`, `converted`, `delivered`, `bounced`, `deferred`, `dropped`, `spammed`.
 
 ```ruby
 $customerio.track_delivery_metric("opened", delivery_id: "RPILAgUBcRillFPDbQQ=")
@@ -567,6 +567,110 @@ rescue Customerio::InvalidResponse => e
   puts e.code, e.message
 end
 ```
+
+#### SMS
+
+Create a new `SendSMSRequest` object containing:
+
+* `transactional_message_id`: the ID or trigger name of the transactional message you want to send.
+* an `identifiers` object containing the `id` or `email` of your recipient. If the profile does not exist, Customer.io creates it.
+
+`to` is the phone number in E.164 format.
+
+Use `send_sms` referencing your request to send a transactional message. [Learn more about transactional messages and `SendSMSRequest` properties](https://customer.io/docs/transactional-api).
+
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+request = Customerio::SendSMSRequest.new(
+  transactional_message_id: "3",
+  to: "+15551234567",
+  message_data: {
+    name: "Person",
+  },
+  identifiers: {
+    id: "2",
+  },
+)
+
+begin
+  response = client.send_sms(request)
+  puts response
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+#### In-app
+
+Create a new `SendInAppRequest` object containing:
+
+* `transactional_message_id`: the ID or trigger name of the transactional message you want to send.
+* an `identifiers` object containing the `id` or `email` of your recipient. If the profile does not exist, Customer.io creates it.
+
+Use `send_in_app` referencing your request to send a transactional message. [Learn more about transactional messages and `SendInAppRequest` properties](https://customer.io/docs/transactional-api).
+
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+request = Customerio::SendInAppRequest.new(
+  transactional_message_id: "3",
+  message_data: {
+    name: "Person",
+  },
+  identifiers: {
+    id: "2",
+  },
+)
+
+begin
+  response = client.send_in_app(request)
+  puts response
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+#### Inbox
+
+Create a new `SendInboxMessageRequest` object containing:
+
+* `transactional_message_id`: the ID or trigger name of the transactional message you want to send.
+* an `identifiers` object containing the `id` or `email` of your recipient. If the profile does not exist, Customer.io creates it.
+
+Use `send_inbox_message` referencing your request to send a transactional message. [Learn more about transactional messages and `SendInboxMessageRequest` properties](https://customer.io/docs/transactional-api).
+
+
+```ruby
+require "customerio"
+
+client = Customerio::APIClient.new("your API key", region: Customerio::Regions::US)
+
+request = Customerio::SendInboxMessageRequest.new(
+  transactional_message_id: "3",
+  message_data: {
+    name: "Person",
+  },
+  identifiers: {
+    id: "2",
+  },
+)
+
+begin
+  response = client.send_inbox_message(request)
+  puts response
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+With the one-key client, `send_sms`, `send_in_app` and `send_inbox_message` are on the client directly, like `cio.send_sms(request)`.
 
 ### Read and update transactional messages
 
