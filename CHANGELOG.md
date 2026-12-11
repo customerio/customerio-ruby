@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.14.1](https://github.com/customerio/customerio-ruby/compare/v6.14.0...v6.14.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* check required fields before sending ([#235](https://github.com/customerio/customerio-ruby/issues/235)) ([4110401](https://github.com/customerio/customerio-ruby/commit/4110401bd3fb2da19e0794dcd48fa243bf1bdfd8))
+
 ## [6.14.0](https://github.com/customerio/customerio-ruby/compare/v6.13.0...v6.14.0) (2026-12-10)
 
 
