@@ -1415,9 +1415,17 @@ module Customerio
     # conditions) or :recipient_file_url (a CSV of recipients), not both.
     # With neither :send_now nor :scheduled_at it's created as a draft; with
     # `send_now: true` it sends to real recipients right away, and with a
-    # future :scheduled_at Unix timestamp it sends to them then. Returns the
-    # parsed response, `{ "newsletter" => {...} }`, with the new newsletter's
-    # numeric `id`.
+    # future :scheduled_at Unix timestamp it sends to them then.
+    #
+    # To create a repeatable send instead, set `trigger_mode: "api"` (the
+    # default is "none", a one-time send). A repeatable send is not active
+    # after you create it: activate it with #activate_newsletter, then send it
+    # with #trigger_newsletter. The API answers 400 for any other
+    # trigger_mode value.
+    #
+    # Returns the parsed response, `{ "newsletter" => {...} }`, with the new
+    # newsletter's numeric `id`, its `trigger_mode` and its
+    # `trigger_activated_at` (nil until it is activated).
     def create_newsletter(data)
       validate_hash!(data, "data")
       name = data.fetch(:name) { data["name"] }
@@ -1465,6 +1473,23 @@ module Customerio
       raise ArgumentError, "scheduled_at must be an integer" unless scheduled_at.is_a?(Integer)
 
       deliver(newsletters_path(newsletter_id, "schedule"), data)
+    end
+
+    # Activates a repeatable send (a "newsletter" in the API) by its numeric
+    # id, so that #trigger_newsletter can send it. Create it with
+    # #create_newsletter and `trigger_mode: "api"` first. The request has no
+    # body. The repeatable send needs a valid
+    # channel, at least one template and a sender. The API answers 400 when
+    # it is already active, canceled, not created with `trigger_mode: "api"`
+    # or uses a setting repeatable sends do not support, 402 when the
+    # workspace's Flex wallet cannot pay for it, and 404 when it does not
+    # exist. Returns the parsed response, `{ "newsletter" => {...} }`, with
+    # `trigger_activated_at` set to the activation time, a Unix timestamp in
+    # seconds.
+    def activate_newsletter(newsletter_id)
+      validate_whole_number!(newsletter_id, "newsletter_id")
+
+      deliver(newsletters_path(newsletter_id, "activate"), nil, :post)
     end
 
     # Triggers a repeatable send (a "newsletter" in the API), with a
