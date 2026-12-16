@@ -1263,7 +1263,7 @@ end
 
 You can create a one-time send (newsletter), send it now or schedule it, and delete it using the `APIClient`. `send_newsletter` and `schedule_newsletter` deliver messages to real people, the newsletter's whole audience, and so does `create_newsletter` with `send_now` or `scheduled_at`. Try them in a test workspace first.
 
-* `create_newsletter(data)`: create a newsletter. `data` is a Hash sent as given, like `{ name: "Weekly update", type: "email", recipients: {...}, subject: "...", body: "..." }`. `:name` is required. Set the audience with either `:recipients` (segment and attribute conditions) or `:recipient_file_url` (a CSV of recipients), not both; the audience can't change later. Without `send_now: true` or a future `:scheduled_at` it's created as a draft. Returns `{ "newsletter" => {...} }` with the new newsletter's `id`.
+* `create_newsletter(data)`: create a newsletter. `data` is a Hash sent as given, like `{ name: "Weekly update", type: "email", recipients: {...}, subject: "...", body: "..." }`. `:name` is required. Set the audience with either `:recipients` (segment and attribute conditions) or `:recipient_file_url` (a CSV of recipients), not both; the audience can't change later. Without `send_now: true` or a future `:scheduled_at` it's created as a draft. Returns `{ "newsletter" => {...} }` with the new newsletter's `id`. With `trigger_mode: "api"` it creates a repeatable send instead (see [Trigger repeatable sends](#trigger-repeatable-sends)).
 * `send_newsletter(newsletter_id, data = {})`: send a draft now. `data` takes optional send settings, like `{ rate_limit_email_rate: 1000, rate_limit_time_period: 3600 }` or `{ expires_after: 21600 }`. The API answers 400 when the newsletter was already sent. Returns `{ "newsletter" => {...} }`.
 * `schedule_newsletter(newsletter_id, data)`: send a draft later, or move its scheduled time. `data` needs `:scheduled_at`, an Integer Unix timestamp in the future, and `:timezone`, like `"America/New_York"`; it also takes `:tz_match_enabled` (send at the same local time in each recipient's timezone), `:expires_after` and the rate limit settings. `scheduled_at: 0` deschedules it. Returns `{ "newsletter" => {...} }`.
 * `delete_newsletter(newsletter_id)`: delete a newsletter with its content, settings and metrics. Returns `nil`.
@@ -1296,7 +1296,33 @@ end
 
 ### Trigger repeatable sends
 
-You can trigger a repeatable send (a "newsletter" in the API) and cancel its triggers using the `APIClient`. The repeatable send must be active: the API answers 400 when it is not, or when it is paused. A trigger sends to real people, so try it in a test workspace first.
+You can create a repeatable send (a "newsletter" in the API), activate it, trigger it and cancel its triggers using the `APIClient`.
+
+Create it with `create_newsletter` and `trigger_mode: "api"` (the default, `"none"`, makes a one-time send). The API answers 400 for any other `trigger_mode` value. The response carries `trigger_mode` and `trigger_activated_at`, which is `nil` until you activate it.
+
+A new repeatable send is not active. `activate_newsletter(newsletter_id)` activates it so you can trigger it. The repeatable send needs a valid channel, at least one template and a sender. The API answers 400 when it is already active, canceled, not created with `trigger_mode: "api"` or uses a setting repeatable sends do not support, and 402 when the workspace's Flex wallet cannot pay for it. It returns `{ "newsletter" => {...} }` with `trigger_activated_at`, a Unix timestamp in seconds.
+
+```ruby
+begin
+  created = client.create_newsletter(
+    name: "Roadrunner sightings",
+    trigger_mode: "api",
+    type: "email",
+    recipients: { and: [{ or: [{ segment: { id: 7 } }] }] },
+    subject: "{{trigger.headline}}",
+    body: "<p>Fresh sightings.</p>",
+    from_id: 2
+  )
+  newsletter_id = created["newsletter"]["id"]
+
+  activated = client.activate_newsletter(newsletter_id)
+  puts activated["newsletter"]["trigger_activated_at"]
+rescue Customerio::InvalidResponse => e
+  puts e.code, e.message
+end
+```
+
+The repeatable send must be active to trigger: the API answers 400 when it is not, or when it is paused. A trigger sends to real people, so try it in a test workspace first.
 
 Create a `TriggerNewsletterRequest` with the repeatable send's numeric `newsletter_id` and pass it to `trigger_newsletter`. It returns `{ "id" => ... }`, the trigger id. Use at most one audience field:
 

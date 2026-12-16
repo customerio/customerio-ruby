@@ -5998,6 +5998,23 @@ describe Customerio::APIClient do
         expect(stub).to have_been_requested
       end
 
+      it "sends trigger_mode as given and returns the repeatable send's trigger fields" do
+        created = newsletter_body.merge(newsletter: newsletter_body[:newsletter].merge(trigger_mode: "api", trigger_activated_at: nil))
+
+        ["api", "none", "bogus"].each do |trigger_mode|
+          input = data.merge(trigger_mode: trigger_mode)
+          stub = stub_request(:post, api_uri('/v1/newsletters'))
+            .with(headers: request_headers, body: json(input))
+            .to_return(status: 200, body: created.to_json, headers: {})
+
+          response = client.create_newsletter(input)
+
+          expect(stub).to have_been_requested
+          expect(response["newsletter"]["trigger_mode"]).to eq("api")
+          expect(response["newsletter"]).to include("trigger_activated_at" => nil)
+        end
+      end
+
       it "raises an error when the data is not a hash" do
         [nil, "data", [data]].each do |bad|
           expect {
@@ -6327,6 +6344,65 @@ describe Customerio::APIClient do
             expect(error.code).to eq("429")
           }
         )
+      end
+    end
+
+    describe "#activate_newsletter" do
+      let(:activated_body) do
+        newsletter_body.merge(newsletter: newsletter_body[:newsletter].merge(trigger_mode: "api", trigger_activated_at: 1796041200))
+      end
+
+      it "sends a POST request with no body to the activate path" do
+        stub = stub_request(:post, api_uri('/v1/newsletters/5/activate'))
+          .with(headers: get_request_headers)
+          .to_return(status: 200, body: activated_body.to_json, headers: {})
+
+        expect(client.activate_newsletter(5)).to eq(JSON.parse(activated_body.to_json))
+        expect(client.activate_newsletter("5")["newsletter"]["trigger_activated_at"]).to eq(1796041200)
+        expect(stub).to have_been_requested.twice
+        expect(
+          a_request(:post, api_uri('/v1/newsletters/5/activate')).with { |request|
+            request.body.to_s.empty? && request.headers["Content-Type"] != "application/json"
+          }
+        ).to have_been_made.twice
+      end
+
+      it "raises an error when the newsletter id is not a whole number" do
+        [nil, "", "abc", "5/../1", 1.5, -5].each do |newsletter_id|
+          expect {
+            client.activate_newsletter(newsletter_id)
+          }.to raise_error(ArgumentError, "newsletter_id must be a whole number")
+        end
+      end
+
+      it "handles bad requests (400) with the errors shape" do
+        err_json = { errors: [{ detail: "This newsletter is already activated", status: "400" }] }.to_json
+
+        stub_request(:post, api_uri('/v1/newsletters/5/activate'))
+          .to_return(status: 400, body: err_json, headers: {})
+
+        expect { client.activate_newsletter(5) }.to(
+          raise_error(Customerio::InvalidResponse) { |error|
+            expect(error.message).to eq("This newsletter is already activated")
+            expect(error.code).to eq("400")
+          }
+        )
+      end
+
+      it "handles a Flex wallet refusal (402) and an unknown newsletter (404)" do
+        err_json = { errors: [{ detail: "The Flex wallet cannot pay for this send. Buy credits and try again.", code: "insufficient_funds", status: "402" }] }.to_json
+
+        { 402 => err_json, 404 => "not found" }.each do |status, body|
+          stub_request(:post, api_uri('/v1/newsletters/9/activate'))
+            .to_return(status: status, body: body, headers: {})
+
+          expect { client.activate_newsletter(9) }.to(
+            raise_error(Customerio::InvalidResponse) { |error|
+              expect(error.message).to eq(body)
+              expect(error.code).to eq(status.to_s)
+            }
+          )
+        end
       end
     end
 
