@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.15.0](https://github.com/customerio/customerio-ruby/compare/v6.14.1...v6.15.0) (2026-12-16)
+
+
+### Features
+
+* **newsletters:** activate a repeatable send ([#239](https://github.com/customerio/customerio-ruby/issues/239)) ([37c5b57](https://github.com/customerio/customerio-ruby/commit/37c5b57903843ecc404e3e28987be79ffcdd2b53))
+
 ## [6.14.1](https://github.com/customerio/customerio-ruby/compare/v6.14.0...v6.14.1) (2026-12-11)
 
 
