@@ -2339,9 +2339,23 @@ module Customerio
     #                        `{ alert: { title:, body:, sound: } }`; required
     #                        for iOS
     #   :deep_link         - a link to open when the person taps the activity
-    #   :expiration        - a Unix timestamp (seconds) at most 8 hours from
-    #                        now; by default the activity expires 8 hours
-    #                        after it starts
+    #   :expiration        - a Unix timestamp (seconds), at most 8 hours from
+    #                        now, for when Customer.io marks the activity
+    #                        `expired`; after that, Customer.io doesn't send
+    #                        any more updates or ends for it. It doesn't
+    #                        change or remove anything on the person's
+    #                        phone; use :stale_date for that. Left out, 0
+    #                        or a time in the past, the activity expires 8
+    #                        hours after it starts
+    #   :stale_date        - a Unix timestamp (seconds) for when the
+    #                        content goes out of date on an iPhone, like
+    #                        when a delivery should have arrived; it must be
+    #                        in the future and at most 8 hours away. At
+    #                        about that time, iOS tells your app's widget,
+    #                        and the widget chooses what to show. Set it at
+    #                        least a few minutes ahead: an iPhone doesn't
+    #                        show an activity that arrives after its
+    #                        stale_date. Android ignores it
     #
     # On iOS this is a push-to-start, which needs iOS 17.2 or later and a
     # push-to-start token for the notification_type on the device (the iOS
@@ -2349,7 +2363,8 @@ module Customerio
     # activity is queued, so #get_live_notification can answer 404 for a
     # moment after this returns. The API answers 400, raised as
     # InvalidResponse, for a malformed request, like a missing required field,
-    # a `cio_`-prefixed :cio_id or an :instance_id that isn't a recent ULID;
+    # a `cio_`-prefixed :cio_id, an :instance_id that isn't a recent ULID or
+    # a :stale_date that isn't in the future or is more than 8 hours away;
     # 404 for a person who doesn't exist; and 409 for an :instance_id you
     # already used to start an activity for another person or another
     # notification_type (until that start is processed, it answers 200 and
@@ -2385,11 +2400,20 @@ module Customerio
     #                    `{ alert: { title:, body:, sound: } }`; an alert
     #                    needs both its title and body
     #   :deep_link     - a link to open when the person taps the activity
+    #   :stale_date    - a Unix timestamp (seconds), at most 8 hours from
+    #                    now, for when the new content goes out of date on
+    #                    an iPhone. At about that time, iOS tells your
+    #                    app's widget, and the widget chooses what to show.
+    #                    A time that has already passed makes the content
+    #                    out of date as soon as it arrives. An update
+    #                    without :stale_date clears the earlier one, so
+    #                    send it with every update. Android ignores it
     #
     # Returns the parsed response, `{ "instance_id" => "..." }`. The API
     # answers 400, raised as InvalidResponse, for a malformed request, an
-    # instance_id that isn't a valid ULID or an alert without a title or
-    # body. A request that isn't a Hash, or a missing instance_id, raises
+    # instance_id that isn't a valid ULID, a stale_date that is negative or
+    # more than 8 hours from now, or an alert without a title or body. A
+    # request that isn't a Hash, or a missing instance_id, raises
     # ArgumentError before anything is sent.
     def update_live_notification(request)
       validate_live_notification_instance!(request)
