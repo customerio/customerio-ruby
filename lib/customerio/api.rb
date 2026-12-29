@@ -2301,17 +2301,18 @@ module Customerio
     end
 
     # Starts a live notification, an iOS Live Activity or an Android live
-    # notification, for a person. Customer.io mints an `instance_id` for the
-    # new activity and returns it, `{ "instance_id" => "..." }`: pass it to
-    # #update_live_notification, #end_live_notification and
-    # #get_live_notification.
+    # notification, for a person, and returns the activity's `instance_id`,
+    # `{ "instance_id" => "..." }`: the one you sent, or one Customer.io
+    # generates when you leave it out. Pass it to #update_live_notification,
+    # #end_live_notification and #get_live_notification.
     #
     # request is a Hash sent as given, with the reference's snake_case keys
     # as Symbols or Strings:
     #   :identifiers       - the person, who must already exist: exactly one
-    #                        of :id, :email, :phone or :internal (the
-    #                        person's cio_id without the `cio_` prefix). You
-    #                        can't target anonymous profiles. Required
+    #                        of :id, :email, :phone or :cio_id (the person's
+    #                        cio_id without the `cio_` prefix; :internal, its
+    #                        old name, still works). You can't target
+    #                        anonymous profiles. Required
     #   :notification_type - the reverse-DNS identifier of the activity type,
     #                        like "io.customer.livenotifications.segments";
     #                        it must match a type your app registered with
@@ -2321,6 +2322,14 @@ module Customerio
     #                        start. Required
     #   :content_state     - the initial dynamic content, at least one
     #                        field. Required
+    #   :instance_id       - your own ID for the activity, a ULID you
+    #                        generated in the last 24 hours; use a new one
+    #                        for each person and each activity. A start
+    #                        repeated with the same instance_id answers 200
+    #                        and doesn't start a second activity, even if the
+    #                        first start failed, so you can safely retry a
+    #                        start you got no response to. Without it,
+    #                        Customer.io generates one
     #   :device_id         - the device token of the device to start it on
     #   :platform          - "ios" or "android"
     #   :app_identifier    - the bundle ID or package name of the app to
@@ -2330,8 +2339,8 @@ module Customerio
     #                        `{ alert: { title:, body:, sound: } }`; required
     #                        for iOS
     #   :deep_link         - a link to open when the person taps the activity
-    #   :expiration        - a Unix timestamp (seconds) at most 6 hours from
-    #                        now; by default the activity expires 6 hours
+    #   :expiration        - a Unix timestamp (seconds) at most 8 hours from
+    #                        now; by default the activity expires 8 hours
     #                        after it starts
     #
     # On iOS this is a push-to-start, which needs iOS 17.2 or later and a
@@ -2339,8 +2348,12 @@ module Customerio
     # SDK registers one); on Android the SDK renders an FCM data message. The
     # activity is queued, so #get_live_notification can answer 404 for a
     # moment after this returns. The API answers 400, raised as
-    # InvalidResponse, for a malformed request, like a missing required field
-    # or a `cio_`-prefixed :internal, and 404 for a person who doesn't exist.
+    # InvalidResponse, for a malformed request, like a missing required field,
+    # a `cio_`-prefixed :cio_id or an :instance_id that isn't a recent ULID;
+    # 404 for a person who doesn't exist; and 409 for an :instance_id you
+    # already used to start an activity for another person or another
+    # notification_type (until that start is processed, it answers 200 and
+    # sends nothing).
     # A request or identifiers that aren't a Hash, a missing
     # notification_type, or missing or empty attributes or content_state,
     # raise ArgumentError before anything is sent.
