@@ -2399,25 +2399,32 @@ module Customerio
 
     # Ends a running live notification, by the `instance_id`
     # #start_live_notification returned, optionally with a final content
-    # state to show. On iOS the system dismisses the activity from the Lock
-    # Screen; on Android the SDK normally renders the final content as a
-    # notification that is no longer ongoing.
+    # state to show. On iPhone the final content can stay on the Lock Screen
+    # for up to 4 hours; set :dismissal_date to choose when iOS removes it.
+    # On Android the SDK normally renders the final content as a notification
+    # that is no longer ongoing.
     #
     # request is a Hash sent as given, with Symbol or String keys:
-    #   :instance_id   - the activity's instance ID. Required
-    #   :content_state - the final content state to show; defaults to the
-    #                    last state you sent
-    #   :attributes    - static fields, for renderers that need them
-    #                    alongside the content state
-    #   :push_payload  - an alert to go with the end event,
-    #                    `{ alert: { title:, body:, sound: } }`; an alert
-    #                    needs both its title and body
-    #   :deep_link     - a link to open when the person taps the activity
+    #   :instance_id    - the activity's instance ID. Required
+    #   :content_state  - the final content state to show; defaults to the
+    #                     last state you sent
+    #   :attributes     - static fields, for renderers that need them
+    #                     alongside the content state
+    #   :push_payload   - an alert to go with the end event,
+    #                     `{ alert: { title:, body:, sound: } }`; an alert
+    #                     needs both its title and body
+    #   :deep_link      - a link to open when the person taps the activity
+    #   :dismissal_date - a Unix timestamp in seconds, at most 4 hours from
+    #                     now, for when iOS removes the ended activity from
+    #                     the Lock Screen; 0 or a time in the past removes
+    #                     it right away. Left out, iOS decides, and it can
+    #                     stay for up to 4 hours. Android ignores it
     #
     # Returns the parsed response, `{ "instance_id" => "..." }`. The API
     # answers 400, raised as InvalidResponse, for a malformed request, an
-    # instance_id that isn't a valid ULID or an alert without a title or
-    # body. A request that isn't a Hash, or a missing instance_id, raises
+    # instance_id that isn't a valid ULID, a dismissal_date that is negative
+    # or more than 4 hours from now, or an alert without a title or body. A
+    # request that isn't a Hash, or a missing instance_id, raises
     # ArgumentError before anything is sent.
     def end_live_notification(request)
       validate_live_notification_instance!(request)
